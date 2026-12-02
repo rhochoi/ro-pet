@@ -9,6 +9,8 @@
 - 날씨는 실제로 알 때만 말한다. 지금은 날씨 출처가 없어서 쌀쌀한 날 문구는 ctx["weather"]=="chilly"일 때만 나간다.
 - 조용히 두기(꺼짐·집중 모드·전체 화면·카메라/마이크·보안 입력) 중에는 아무것도 내지 않는다.
 - 휴식 제안은 앞 앱·입력 멈춤 센서(동의 뒤에만 들어옴)로 '연속 작업 시간'을 알 때만 나간다. 센서가 없으면 때(아침·점심·저녁) 안부만 간다.
+- 말 거는 때는 시각표가 아니라 '지금 받아줄 만한 순간인가'로 정한다: 타이핑 중이면 기다리고, 입력이 잠깐 멈춘 틈이나 막 돌아온 때만 말한다.
+- 얼마나 자주 말할지는 이 사람의 반응으로 배운다(patience): 무시되면 간격이 늘고, 받아주면 줄어든다. 하루 지나면 절반만 남긴다.
 - 제안하기 자리(`offer`)는 같은 문을 지난다. 상한·간격·조용히 두기를 건너뛰는 제안은 없다.
 """
 import json
@@ -24,7 +26,11 @@ _FAST = bool(os.environ.get("RO_COMPANION_FAST"))
 _K = 1 / 60 if _FAST else 1
 
 CAP = 4                                       # 하루 안부 상한(아침·점심·휴식·마무리·제안 합계)
-MIN_GAP = 20 * 60 * _K                        # 초. 마지막 말 뒤 이만큼은 조용히
+MIN_GAP = 20 * 60 * _K                        # 초. 마지막 말 뒤 이만큼은 조용히(기본값. 실제 간격은 × patience)
+PAUSE_MIN = 8 if not _FAST else 3             # 초. 입력이 이만큼 멈춰야 '틈'이다(타이핑 중에는 말하지 않는다)
+RETURN_GRACE = 60 * _K if not _FAST else 5    # 초. 막 돌아온/켠 뒤 이 안은 틈으로 본다
+PATIENCE_MIN, PATIENCE_MAX = 0.75, 6.0        # 간격 배수 범위: 15분 ~ 2시간
+PATIENCE_ON = {"accepted": 0.8, "back": 0.8, "ignored": 1.5, "dismissed": 2.0}
 AWAY_GAP = max(20, 5 * 60 * _K)               # 초. 입력이 이만큼 멈추면 자리를 비운 것
 BREAK_AFTER = 60 * 60 * _K                    # 초. 연속 작업 이만큼 뒤 첫 휴식 제안(사용자 테스트 시작 가설, 조정 대상)
 BREAK_REOFFER = 60 * 60 * _K                  # 초. 휴식 제안 사이 최소 간격
@@ -114,6 +120,9 @@ class Companion:
         self._returned = None      # 방금 돌아온 사람이 비운 시간(초). 한 번 쓰면 비운다
         self.pending_back = None   # 휴식 제안 뒤 돌아오기를 기다리는 {"slot","at"}
         self.current = None        # 지금 보이는 줄 {"id","text","until",...}
+        self.idle_s = None         # 마지막으로 받은 입력 멈춤(초)과 받은 시각
+        self.idle_at = None
+        self.patience = 1.0        # 말 거는 간격 배수. 반응으로 배운다
         self.handlers = {}         # 제안 key → 수락 시 할 일(아직 등록된 것 없음)
         self._offers = {}          # 줄 id → 제안 key
         self._load()
@@ -127,10 +136,14 @@ class Companion:
         if isinstance(data, dict) and isinstance(data.get("shown"), list):
             self.day = data.get("day")
             self.shown = [s for s in data["shown"] if isinstance(s, dict) and "slot" in s and "at" in s]
+            p = data.get("patience")
+            if isinstance(p, (int, float)) and PATIENCE_MIN <= p <= PATIENCE_MAX:
+                self.patience = float(p)
 
     def _save(self):
         try:
-            fsutil.atomic_write(self.path, json.dumps({"day": self.day, "shown": self.shown}, ensure_ascii=False))
+            fsutil.atomic_write(self.path, json.dumps({"day": self.day, "shown": self.shown, "patience": round(self.patience, 3)},
+                                                     ensure_ascii=False))
         except OSError:
             pass
 
@@ -138,6 +151,7 @@ class Companion:
         today = _day(now)
         if self.day != today:
             self.day, self.shown, self.pending_back = today, [], None
+            self.patience = 1 + (self.patience - 1) * 0.5     # 어제의 반응은 절반만 남긴다
             self._save()
 
     # ---- 센서 ----
@@ -150,6 +164,7 @@ class Companion:
             return
         stale = self.last_sensor is not None and now - self.last_sensor > STALE_SENSOR
         self.last_sensor, self.sensing = now, True
+        self.idle_s, self.idle_at = seconds, now
         if stale and self.work_start is not None:       # 잠자기·잠금 동안 소식이 끊김: 구간을 끊는다
             self.away_since, self.work_start = now - STALE_SENSOR, None   # 끊긴 시점은 모른다. 길게 비운 것으로 본다
         if seconds >= AWAY_GAP:
@@ -176,13 +191,40 @@ class Companion:
         """지금 앞에 있다고 볼 수 있는가. 센서가 없으면 모르니 있다고 본다(때 안부만 쓰는 경로)."""
         return not self.sensing or self.work_start is not None
 
+    def _learn(self, outcome):
+        self.patience = min(PATIENCE_MAX, max(PATIENCE_MIN, self.patience * PATIENCE_ON[outcome]))
+
+    def _settle(self, now):
+        """보인 줄이 반응 없이 지나갔으면 '무시됨'으로 배운다. 반응이 온 줄은 respond()가 이미 정산했다."""
+        cur = self.current
+        if cur and not cur.get("settled") and now >= cur["until"]:
+            cur["settled"] = True
+            if cur.get("kind") != "back":
+                self._learn("ignored")
+                self._save()
+
+    def receptive(self, now):
+        """지금 말을 걸어도 되는 순간인가. 센서가 없으면 알 수 없으니 그렇다고 본다(때 안부 경로).
+        타이핑 중이면 아니다. 입력이 PAUSE_MIN 이상 멈췄거나, 막 돌아온/켠 때는 맞다. 센서 소식이 끊겼으면 모르니 아니다."""
+        if not self.sensing:
+            return True
+        if self.idle_at is None or now - self.idle_at > STALE_SENSOR:
+            return False
+        if self.work_start is not None and now - self.work_start < RETURN_GRACE:
+            return True
+        idle = self.idle_s + max(0.0, now - self.idle_at)
+        return PAUSE_MIN <= idle < AWAY_GAP
+
     def _gate(self, now, ctx, reserve=0):
         if self._quiet(ctx):
             return False
+        self._settle(now)
         counted = self._counted()
         if len(counted) + reserve >= CAP:
             return False
-        if counted and now - counted[-1]["at"] < MIN_GAP:
+        if counted and now - counted[-1]["at"] < MIN_GAP * self.patience:
+            return False
+        if not self.receptive(now):
             return False
         return self.current is None or now >= self.current["until"]
 
@@ -243,6 +285,7 @@ class Companion:
         self.shown.append({"slot": slot, "at": now, "kind": kind})
         if kind == "back":
             self.pending_back, self._returned = None, None
+            self._learn("back")      # 쉬자는 말을 듣고 다녀왔다 = 받아줬다
         elif kind == "break":
             self.pending_back, self._returned = {"slot": slot, "at": now}, None
         if offer:
@@ -290,6 +333,10 @@ class Companion:
             return False   # 내가 내보낸 적 없는 줄의 반응은 받지 않는다
         if is_current:
             self.current["until"] = 0
+            if not self.current.get("settled"):
+                self.current["settled"] = True
+                self._learn("accepted" if outcome == "accepted" else outcome)
+                self._save()
         if key and outcome == "accepted":
             fn = self.handlers.get(key)
             if fn:
@@ -302,6 +349,6 @@ class Companion:
         self._roll(now)
         counted = self._counted()
         cur = self.current if self.current and now < self.current["until"] else None
-        return {"today": len(counted), "cap": CAP,
+        return {"today": len(counted), "cap": CAP, "patience": round(self.patience, 2),
                 "line": {k: cur[k] for k in ("id", "slot", "kind", "text", "ms")} if cur else None,
                 "sensing": self.sensing}

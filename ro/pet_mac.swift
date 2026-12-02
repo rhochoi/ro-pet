@@ -408,7 +408,7 @@ let roKorean: [String: String] = [
     "Preview expressions & motion": "표정·동작 미리보기", "Material": "재질", "Clay": "클레이", "Glass": "글래스",
     "Size": "크기", "Small": "작게", "Medium": "보통", "Big": "크게",
     "Panel color": "패널 색상", "System": "자동", "Light": "라이트", "Dark": "다크",
-    "Language": "언어", "Wander": "살짝 걸어다니기", "Stop walking": "걷기 멈추기", "Walk again": "다시 걷기", "Open at login": "로그인 시 자동 실행",
+    "Language": "언어", "Wander": "살짝 걸어다니기", "Stop walking": "걷기 멈추기", "ro is updating": "ro가 새 모습으로 바뀌는 중이에요", "Restarting in a moment": "곧 다시 켜져요", "Walk again": "다시 걷기", "Open at login": "로그인 시 자동 실행",
     "Turn on focus mode": "방해 금지 켜기", "Turn off focus mode": "방해 금지 끄기",
     "Bring to desktop": "데스크톱으로 꺼내기", "Send to menu bar": "메뉴 막대에 올려두기",
     "Call to bottom right": "오른쪽 아래로 부르기", "Check for updates…": "업데이트 확인…", "Quit ro pet": "ro 종료",
@@ -517,6 +517,55 @@ struct WanderWalk {
     let stepSec: Double      // 걸음 한 번(층이 한 번씩 튀는) 길이: 사이트 phase += 속도 × 0.105의 반주기
     let leanDeg: Double      // 걷는 쪽으로 기우는 각도: 사이트 tilt = 속도 / 38
     var seconds: Double { Double(path.count) / 60.0 }
+}
+
+/// 화면 주사율(디스플레이 링크)에 맞춰 부르는 시계. Timer는 메뉴·끌기 같은 이벤트 추적 중에 멈추고 박자가 흔들려서
+/// 걷기·점프·낙하가 끊겨 보였다. 위치는 호출 때 받은 실제 시각으로 계산해, 프레임이 늦어도 움직임이 튀지 않는다.
+/// tick이 false를 돌려주면 스스로 멈춘다. 항상 메인 스레드에서 부른다.
+final class FrameDriver {
+    private var link: CVDisplayLink?
+    private var backup: Timer?
+    private let lock = NSLock()
+    private var queued = false
+    private var tick: ((CFTimeInterval) -> Bool)?
+    var running: Bool { tick != nil }
+
+    func start(_ body: @escaping (CFTimeInterval) -> Bool) {
+        stop()
+        tick = body
+        var l: CVDisplayLink?
+        if CVDisplayLinkCreateWithActiveCGDisplays(&l) == kCVReturnSuccess, let dl = l {
+            CVDisplayLinkSetOutputHandler(dl) { [weak self] _, _, _, _, _ in
+                guard let self = self else { return kCVReturnSuccess }
+                self.lock.lock(); let busy = self.queued; self.queued = true; self.lock.unlock()
+                if busy { return kCVReturnSuccess }          // 메인이 밀렸으면 프레임을 쌓지 않는다
+                DispatchQueue.main.async { [weak self] in
+                    guard let self = self else { return }
+                    self.lock.lock(); self.queued = false; self.lock.unlock()
+                    self.fire()
+                }
+                return kCVReturnSuccess
+            }
+            CVDisplayLinkStart(dl)
+            link = dl
+        } else {                                             // 디스플레이 링크를 못 만들면 60Hz 타이머로
+            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.fire() }
+            RunLoop.main.add(t, forMode: .common)
+            backup = t
+        }
+    }
+
+    private func fire() {
+        guard let body = tick else { return }
+        if !body(CACurrentMediaTime()) { stop() }
+    }
+
+    func stop() {
+        if let dl = link { CVDisplayLinkStop(dl) }
+        link = nil
+        backup?.invalidate(); backup = nil
+        tick = nil
+    }
 }
 
 func planWanderWalk(distance: CGFloat, siteSpeed: Double, scale: CGFloat) -> WanderWalk {
@@ -1027,7 +1076,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     private var placeLeft: Bool = false
     private var wanderTimer: Timer?
     private var dragTimer: Timer?
-    private var fallTimer: Timer?
+    private let fallDriver = FrameDriver()
     private var isDragging: Bool = false
     private var hotKeyRef: EventHotKeyRef? = nil
 
@@ -1629,7 +1678,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
                 // 모션 엔진에 머리(창)의 위치를 스트리밍한다(약 60Hz). 속도·체인·기울기·흔들기 감지는 JS가 계산한다.
                 if fromPet && tick % 2 == 0 {
                     self.webView.evaluateJavaScript(
-                        "window.onHostDragMove && window.onHostDragMove(\(clamped.x), \(-clamped.y));",
+                        "window.onHostDragMove && window.onHostDragMove(\(clamped.x), \(-clamped.y), \(String(format: "%.1f", nowT * 1000)));",
                         completionHandler: nil
                     )
                 }
@@ -1701,18 +1750,16 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         if fall < 0.5 { return 0 }
         let duration = sqrt(2 * fall / g)
         let startX = panel.frame.origin.x
-        let begin = Date()
-        fallTimer?.invalidate()
-        fallTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120.0, repeats: true) { [weak self] timer in
-            guard let self = self else { timer.invalidate(); return }
-            let t = CGFloat(Date().timeIntervalSince(begin))
+        let begin = CACurrentMediaTime()
+        fallDriver.start { [weak self] now in
+            guard let self = self else { return false }
+            let t = CGFloat(now - begin)
             if t >= duration {
                 self.panel.setFrameOrigin(NSPoint(x: startX, y: startY - fall))
-                timer.invalidate()
-                self.fallTimer = nil
-                return
+                return false
             }
-            self.panel.setFrameOrigin(NSPoint(x: startX, y: startY - 0.5 * g * t * t))
+            self.panel.setFrameOrigin(self.snapped(NSPoint(x: startX, y: startY - 0.5 * g * t * t)))
+            return true
         }
         return fall
     }
@@ -2052,9 +2099,9 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         lookRoot.submenu = lookMenu
         menu.addItem(lookRoot)
 
-        // 언어: 상태창이 아니라 여기(설정 메뉴)에서 고른다. 이름은 각 언어 그대로 적는다
+        // 언어: 상태창이 아니라 여기(설정 메뉴)에서 고른다. EN / KO 두 글자로 적는다
         let langMenu = NSMenu()
-        for (label, value) in [("English", "en"), ("한국어", "ko")] {
+        for (label, value) in [("EN", "en"), ("KO", "ko")] {
             let item = NSMenuItem(title: label, action: #selector(selectLook(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = ["lang", value]
@@ -2486,8 +2533,14 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
 
     // 돌아다니기: 사이트 ro처럼 2.4~6초 쉬다가, 가끔 화면 폭 30% 안쪽(최소 80px 상당)의 자리를 골라 여러 걸음을 걸어간다.
     // 창 이동은 planWanderWalk가 미리 계산한 길을 60Hz로 따라가고, 펫(wanderStep)은 같은 속도에 맞춘 박자로 걷는다.
-    private var wanderMoveTimer: Timer?
-    private var jumpTimer: Timer?   // 글 쓰는 곳에서 비켜 점프하는 중
+    private let wanderDriver = FrameDriver()
+    private let jumpDriver = FrameDriver()   // 글 쓰는 곳에서 비켜 점프하는 중
+
+    /// 화면 픽셀에 맞춘다. 소수 좌표로 창을 옮기면 가장자리가 흔들려 떨려 보인다
+    private func snapped(_ p: NSPoint) -> NSPoint {
+        let k = panel?.backingScaleFactor ?? 2
+        return NSPoint(x: (p.x * k).rounded() / k, y: (p.y * k).rounded() / k)
+    }
 
     private func setupWanderTimer() { scheduleWander(after: Double.random(in: 1.5...4)) }
 
@@ -2498,7 +2551,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
             self.scheduleWander(after: Double.random(in: 2.4...6))
             guard self.mode == .desktop, self.wanderEnabled, !self.bubbleOpen, !self.isDragging,
                   !self.interactSignal.stopWander,
-                  self.wanderMoveTimer == nil, Double.random(in: 0..<1) < 0.6 else { return }
+                  !self.wanderDriver.running, Double.random(in: 0..<1) < 0.6 else { return }
             let vf = self.currentVisibleFrame()
             let x = self.panel.frame.origin.x
             let minX = vf.minX + 16, maxX = max(vf.minX + 16, vf.maxX - self.panel.frame.width - 16)
@@ -2521,20 +2574,43 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     private func walkWindow(_ walk: WanderWalk) {
         let startX = panel.frame.origin.x
         let t0 = CACurrentMediaTime()
-        wanderMoveTimer?.invalidate()
-        wanderMoveTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
-            guard let self = self else { timer.invalidate(); return }
-            // 잡거나 말풍선을 열거나 돌아다니기를 끄거나 타이핑·보안 입력·비켜주기가 켜지면 그 자리에서 멈추고 펫도 걸음을 멈춘다
-            if self.isDragging || self.bubbleOpen || !self.wanderEnabled || self.interactSignal.stopWander {
-                timer.invalidate(); self.wanderMoveTimer = nil
+        let n = walk.path.count
+        // 계획된 길(60Hz 샘플)을 실제 시각으로 보간해 따라간다. 프레임 박자와 무관하게 속도가 일정하다
+        func offset(_ t: Double) -> CGFloat {
+            let f = min(Double(n - 1), max(0, t * 60)), a = Int(f), b = min(n - 1, a + 1)
+            return walk.path[a] + (walk.path[b] - walk.path[a]) * CGFloat(f - Double(a))
+        }
+        var stopAt: Double? = nil, stopFrom: CGFloat = 0, stopV: CGFloat = 0
+        let brake = 0.22                                       // 끼어들면 멈칫하지 않고 이만큼에 걸쳐 감속해 선다
+        wanderDriver.start { [weak self] now in
+            guard let self = self else { return false }
+            var t = now - t0
+            if stopAt == nil,
+               self.isDragging || self.bubbleOpen || !self.wanderEnabled || self.interactSignal.stopWander {
+                stopAt = t
+                stopFrom = offset(t)
+                stopV = (offset(t + 1.0 / 60.0) - offset(t)) * 60
+                if self.isDragging || self.bubbleOpen {          // 잡았을 땐 바로 놓는다
+                    self.webView?.evaluateJavaScript("window.wanderStop && window.wanderStop();", completionHandler: nil)
+                    return false
+                }
                 self.webView?.evaluateJavaScript("window.wanderStop && window.wanderStop();", completionHandler: nil)
-                return
             }
-            let i = min(walk.path.count - 1, Int((CACurrentMediaTime() - t0) * 60))
+            var x: CGFloat
+            var done = false
+            if let s0 = stopAt {
+                t = now - t0 - s0
+                let u = min(1, t / brake)
+                x = stopFrom + stopV * CGFloat(brake) * CGFloat(u - u * u / 2)   // 속도가 0으로 줄어드는 거리
+                done = u >= 1
+            } else {
+                x = offset(t)
+                done = t * 60 >= Double(n - 1)
+            }
             var frame = self.panel.frame
-            frame.origin = self.clampOrigin(NSPoint(x: startX + walk.path[i], y: frame.origin.y), size: frame.size)
-            self.panel.setFrame(frame, display: true)
-            if i >= walk.path.count - 1 { timer.invalidate(); self.wanderMoveTimer = nil }
+            frame.origin = self.snapped(self.clampOrigin(NSPoint(x: startX + x, y: frame.origin.y), size: frame.size))
+            self.panel.setFrameOrigin(frame.origin)
+            return !done
         }
     }
 
@@ -2613,9 +2689,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         if next.secure != prevSec && ProSensor.shared.isCollecting {
             ProSensor.shared.emit(["type": "secure", "active": next.secure])
         }
-        if next.stopWander, wanderMoveTimer != nil {
-            wanderMoveTimer?.invalidate()
-            wanderMoveTimer = nil
+        if next.stopWander, wanderDriver.running {
             webView?.evaluateJavaScript("window.wanderStop && window.wanderStop();", completionHandler: nil)
         }
         pushInteractSignal(next)
@@ -2640,25 +2714,26 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         // 글 쓰는 데 걸리적거리면 옆으로 미끄러지지 않고 점프해서 넘어간다: 웅크렸다가(0.1초) 포물선으로 뛰고 착지에 눌린다
         let height = 78 * (petSizeScales[sizeName] ?? 1)
         let duration = 0.62
-        webView?.evaluateJavaScript("window.petScoot && window.petScoot(\(plan.dir), \(Int(abs(plan.dx))), true);", completionHandler: nil)
-        jumpTimer?.invalidate()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10) { [weak self] in
-            guard let self = self, let panel = self.panel else { return }
-            let t0 = CACurrentMediaTime()
-            self.jumpTimer?.invalidate()
-            self.jumpTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
-                guard let self = self, let panel = self.panel else { timer.invalidate(); return }
-                if self.isDragging || self.bubbleOpen { timer.invalidate(); self.jumpTimer = nil; return }
-                let t = min(1, (CACurrentMediaTime() - t0) / duration)
+        jumpDriver.stop()
+        // 웅크림(CSS, 0.10초)과 도약(창, 0.62초)이 한 시계로 맞물리게, 웹이 웅크리기 시작했다는 답이 온 시각을 기준으로 잡는다
+        webView?.evaluateJavaScript("window.petScoot && window.petScoot(\(plan.dir), \(Int(abs(plan.dx))), true);") { [weak self] _, _ in
+            guard let self = self else { return }
+            let t0 = CACurrentMediaTime() + 0.10
+            self.jumpDriver.start { [weak self] now in
+                guard let self = self, let panel = self.panel else { return false }
+                if self.isDragging || self.bubbleOpen { return false }
+                if now < t0 { return true }                                  // 웅크리는 동안은 그대로
+                let t = min(1, (now - t0) / duration)
                 let ease = CGFloat(t * t * (3 - 2 * t))               // 가로는 부드럽게 가고
                 let arc = height * CGFloat(4 * t * (1 - t))           // 세로는 포물선으로 뜬다
-                let p = self.clampOrigin(NSPoint(x: start.x + (dest.x - start.x) * ease, y: start.y + arc), size: panel.frame.size)
-                panel.setFrameOrigin(p)
+                panel.setFrameOrigin(self.snapped(self.clampOrigin(
+                    NSPoint(x: start.x + (dest.x - start.x) * ease, y: start.y + arc), size: panel.frame.size)))
                 if t >= 1 {
-                    timer.invalidate(); self.jumpTimer = nil
                     panel.setFrameOrigin(dest)
                     self.savePosition(delay: 0.4)
+                    return false
                 }
+                return true
             }
         }
         return true
@@ -3249,7 +3324,9 @@ extension PetAppDelegate: SPUUpdaterDelegate {
     // 꾸미기(mini) 에디션은 하던 일이 없으니 받자마자 설치하고 다시 연다. 기능(pro)은 파일을 옮기는 중일 수 있어 종료 때까지 미룬다.
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem, immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
         guard miniEdition else { return false }
-        immediateInstallHandler()
+        // 말없이 꺼졌다 켜지면 놀라니까, 알리고 잠깐 뒤에 설치한다
+        showToast(L("ro is updating"), L("Restarting in a moment"))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { immediateInstallHandler() }
         return true
     }
 }
@@ -3407,10 +3484,21 @@ final class ProSensor {
         pipeStarted = true
         signal(SIGPIPE, SIG_IGN)
         Thread.detachNewThread { [weak self] in
-            while let line = readLine(strippingNewline: true) {
-                guard let data = line.data(using: .utf8),
-                      let cmd = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-                DispatchQueue.main.async { self?.onCommand?(cmd) }
+            // readLine()은 읽는 동안 stdin의 flockfile 잠금을 쥔다. Sparkle이 appcast를 해석하는 XQuery가 같은 잠금을
+            // 메인 스레드에서 기다려 "업데이트 확인 중"에서 앱 전체가 영영 멈췄다(macOS 27.2). 잠금 없는 read(2)로 직접 읽는다
+            var pending = Data()
+            var buf = [UInt8](repeating: 0, count: 65536)
+            while true {
+                let n = buf.withUnsafeMutableBytes { Darwin.read(0, $0.baseAddress, $0.count) }
+                if n < 0 { if errno == EINTR { continue }; break }
+                if n == 0 { break }
+                pending.append(buf, count: n)
+                while let nl = pending.firstIndex(of: 0x0A) {
+                    let lineData = pending.subdata(in: pending.startIndex..<nl)
+                    pending.removeSubrange(pending.startIndex...nl)
+                    guard let cmd = (try? JSONSerialization.jsonObject(with: lineData)) as? [String: Any] else { continue }
+                    DispatchQueue.main.async { self?.onCommand?(cmd) }
+                }
             }
             DispatchQueue.main.async { NSApp.terminate(nil) }   // 파이썬 쪽이 끝났다
         }
