@@ -416,7 +416,7 @@
     { re: /refund|cancel|money back|unsubscribe|trial|guarantee/, x: "relief", at: { pro: "#faq" }, links: [L("Refund policy", "refund/")],
       say: "Yes, within 14 days. If you cancel, pro keeps working until the end of the period you paid for, plus 14 days. Your files and history stay as they are.", chips: ["How much is pro?"] },
     { re: /how many (macs|devices|computers)|multiple macs|devices|share/, x: "relief", at: { pro: "#faq" }, go: L("Read the questions", "pro/#faq"),
-      say: "All the Macs you personally use. Please don't share pro with other people.", chips: ["How much is pro?"] },
+      say: "One: the Mac you buy it on. A subscription can't move to another Mac.", chips: ["How much is pro?"] },
     { re: /support|contact|help|email|bug|broken|didn'?t turn on|not working|order|invoice/, x: "uneasy", at: { pro: "#faq" }, go: L("Read the questions", "pro/#faq"),
       say: "If pro didn't turn on after you paid, keep ro open and online for a minute. Still free? The support address isn't live yet; it will be on the pro page under Questions.", chips: ["Can I get a refund?"] },
     { re: /who (made|built|created)|team|company|author|github|open source|release notes?|changelog/, x: "calm", links: [L("Release notes", GITHUB)],
