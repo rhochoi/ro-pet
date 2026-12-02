@@ -13,7 +13,7 @@ from ro import pet
 CSS = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", pet.PET_HTML, re.S))
 
 # 목표 값(DESIGN-SYSTEM.md 2절). 이 밖의 값은 정리 대상이다.
-RADIUS_TARGET = {"999px", "50%", "12px", "6px", "0", "inherit", "999px 999px 0 0"}
+RADIUS_TARGET = {"999px", "50%", "28px", "12px", "6px", "0", "inherit", "999px 999px 0 0"}  # 28px: 유리 상태창(시안 A, 2026-12-01)
 FONT_TARGET = {"12px", "13px", "15px", "20px"}  # 11px 폐지(2026-11-23, UX-STATUS-SETTINGS-RESEARCH ③)
 # 래칫 상한(2026-11-07 상태창 재설계 후 측정값). 정리하면서 내린다. 올리지 않는다.
 RADIUS_OFF_TARGET_MAX = 2

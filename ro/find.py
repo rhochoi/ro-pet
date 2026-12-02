@@ -2,6 +2,7 @@
 import contextvars
 import math
 import os
+import plistlib
 import re
 import sqlite3
 import stat
@@ -11,11 +12,74 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from functools import lru_cache, partial
 from pathlib import Path
+from urllib.parse import urlparse
 
-from . import detect, findeval, fsutil, log, recall
+from . import config, detect, findeval, fsutil, log, moment, recall
 
-# ro pro: 지난 선택으로 만든 개인 가중치(동점 정렬 전용). search()가 호출 동안만 채운다
+# 때 찾기 엔진: 동의한 사용자의 선택·폴더 습관으로 동점·모호 후보 순위를 정한다(E3 미달 시 끈다)
 _PRIOR = contextvars.ContextVar("find_prior", default=None)
+ENGINE_RANK_KEY = "moment_find_rank"
+E3_MIN_DELTA = 0.05
+VISUAL_1CHAR = {"산", "꽃", "차", "개", "새", "눈", "달", "책", "컵", "숲", "집", "방", "물", "빵", "밥"}
+WHERE_FROM_ATTR = "com.apple.metadata:kMDItemWhereFroms"
+SOURCE_ALIASES = (
+    ("slack.com", ("slack", "슬랙")),
+    ("hometax.go.kr", ("hometax", "홈택스")),
+    ("github.com", ("github", "깃허브", "깃헙")),
+    ("githubusercontent.com", ("github", "깃허브", "깃헙")),
+    ("figma.com", ("figma", "피그마")),
+    ("notion.so", ("notion", "노션")),
+    ("notion.site", ("notion", "노션")),
+    ("mail.google.com", ("gmail", "지메일")),
+    ("gmail.com", ("gmail", "지메일")),
+    ("drive.google.com", ("gdrive", "구글드라이브")),
+    ("docs.google.com", ("gdocs", "구글독스", "구글드라이브")),
+    ("naver.com", ("naver", "네이버")),
+    ("kakao.com", ("kakao", "카카오", "카톡")),
+    ("kakaocdn.net", ("kakao", "카카오", "카톡")),
+)
+
+
+def engine_rank_enabled(home=findeval.HOME):
+    return moment.active(home) and config.load(home).get(ENGINE_RANK_KEY) is not False
+
+
+def apply_engine_gate(delta_mrr, home=findeval.HOME):
+    """E3 폐기 조건: 엔진 켬/끔 MRR 이득이 +0.05 미만이면 찾기 순위 신호를 자동으로 끈다."""
+    keep = float(delta_mrr) >= E3_MIN_DELTA
+    config.update(home, **{ENGINE_RANK_KEY: keep})
+    return keep
+
+
+def _where_from_match(term, path):
+    """다운로드 출처(kMDItemWhereFroms)에서 쿼리 토큰을 빼고 도메인만 안전하게 대조한다."""
+    getxattr = getattr(os, "getxattr", None)
+    if getxattr is None:
+        return None
+    try:
+        raw = getxattr(str(path), WHERE_FROM_ATTR)
+        urls = plistlib.loads(raw)
+    except Exception:
+        return None
+    if not isinstance(urls, list):
+        return None
+    for u in urls[:5]:
+        if not isinstance(u, str):
+            continue
+        host = (urlparse(u).hostname or "").casefold().removeprefix("www.")
+        if not host or log.redact(host) != host:
+            continue
+        tokens = set(host.replace("-", ".").split("."))
+        for suffix, aliases in SOURCE_ALIASES:
+            if host == suffix or host.endswith("." + suffix):
+                tokens.update(aliases)
+                display = suffix
+                break
+        else:
+            display = host
+        if term in tokens:
+            return 320, 0, f"받은 출처 '{display}'"
+    return None
 
 CONTROL = re.compile(r'[\x00-\x1f\x7f]')
 # '/'를 가로지르는 redact 패턴의 문맥에서는 전체 경로 검사를 유지한다.
@@ -156,7 +220,7 @@ def parse_query(text, now=None):
         parsed["body"] = True
     for token in q.split():
         token = token.strip("'\".,?!")
-        if not token or token in STOP:
+        if not token or token in STOP or not re.search(r"\w", token):   # '%'·'../..'는 낱말이 아니다
             continue
         kind = next((label for label, (aliases, _) in KINDS.items() if token in aliases), None)
         if kind:
@@ -171,22 +235,27 @@ def parse_query(text, now=None):
     return parsed
 
 
+_FOLDERS = contextvars.ContextVar("find_folders", default=None)
+
+
 def _safe_path(path, roots=None):
-    """범위·각 경로 요소를 먼저 검사하고 링크를 따라가지 않는다."""
+    """범위·각 경로 요소를 먼저 검사하고 링크를 따라가지 않는다.
+    검색 한 번 안에서는 부모 폴더의 링크 여부를 기억한다(_FOLDERS). 도중에 폴더가 링크로 바뀌어도
+    마지막 resolve(strict=True)와 범위 재검사가 범위 밖으로 나가는 것을 막는다."""
     p = Path(path)
     if not p.is_absolute() or ".." in p.parts:
         return None
-    if roots is not None and not any(p.is_relative_to(root) for root in roots):
+    if roots is not None and not fsutil.within(p, roots):
         return None
     if any(findeval._blocked(part) for part in findeval.path_parts(p)) or log.redact(str(p)) != str(p):
         return None
     if CONTROL.search(str(p)):
         return None
     try:
-        if fsutil.linked(p):
+        if fsutil.linked(p, _FOLDERS.get()):
             return None
         resolved = p.resolve(strict=True)
-        if roots is not None and not any(resolved.is_relative_to(root) for root in roots):
+        if roots is not None and not fsutil.within(resolved, roots):
             return None
         return resolved
     except (OSError, RuntimeError, ValueError):
@@ -324,9 +393,10 @@ def _match(term, name, stem, short_typo=False):
         position = findeval.choseong(stem).find(term)
         if position >= 0:
             return 200, position, "초성 일치"
-    if _one_edit(term, stem):
+    if min(len(term), len(stem)) >= 2 and _one_edit(term, stem):   # 한 글자끼리는 무엇이든 '오타 1자'다
         return 100, 0, "오타 1자 허용"
-    if len(term) >= 3 or (short_typo and len(term) >= 2):
+    # 세 글자 영문(env·api·otp)은 한 글자만 달라도 딴 낱말이라 긴 이름 속에서는 오타로 보지 않는다
+    if len(term) >= (4 if term.isascii() and not short_typo else 3) or (short_typo and len(term) >= 2):
         middle = len(term) // 2
         if term[:middle] in stem or term[middle:] in stem:
             for size in (len(term), len(term) + 1, len(term) - 1):
@@ -395,6 +465,8 @@ def _score(candidates, parsed, period_label, drop=None, short_typo=False, strict
                          and variant == path.suffix.lstrip('.').casefold()
                          and variant not in stem
                          else matcher(variant, name, stem, short_typo))
+                if match is None:
+                    match = _where_from_match(variant, path)
                 if match and (best is None or (match[0], -match[1]) > (best[0], -best[1])):
                     best, matched = match, variant
             if best:
@@ -425,9 +497,18 @@ def _score(candidates, parsed, period_label, drop=None, short_typo=False, strict
         scored.append((key, row, st.st_mtime))
     personal = _PRIOR.get()
     if personal is not None and len(scored) > 1 and not parsed.get("recent"):  # 동점 정렬이 필요할 때만 읽는다
+        if "active" not in personal:
+            eng = personal.get("engine")
+            personal["active"] = engine_rank_enabled(personal["home"]) if eng is None else bool(eng)
+        if not personal["active"]:
+            personal = None
+    if personal is not None and len(scored) > 1 and not parsed.get("recent"):
         if "bonus" not in personal:
             from . import findsignals  # 순환 import를 피해 여기서 부른다
-            personal["bonus"] = findsignals.prior(personal["home"])
+            try:
+                personal["bonus"] = findsignals.prior(personal["home"])
+            except (OSError, ValueError):   # 동점 정렬용 기록을 못 읽어도 찾기는 된다
+                personal["bonus"] = None
         if "prof_priors" not in personal:
             personal["prof_priors"] = {}
             personal["prof_tokens"] = {}
@@ -496,7 +577,7 @@ SAME_CHECK_MAX = 200 * 1024 * 1024
 def _sha(path):
     """ro pro는 카드 색인에 이미 계산된 SHA를 먼저 쓴다(파일이 그대로일 때만). 없으면 직접 계산."""
     personal = _PRIOR.get()
-    if personal is not None:
+    if personal is not None and personal.get("pro_cards", True):
         from . import cards
         known = cards.known_sha(path, personal["home"])
         if known:
@@ -557,7 +638,7 @@ def _spotlight_body(paths, phrases, allowed, command):
     return found
 
 
-def _body_search(candidates, parsed, label, allowed, budget, home, matcher=_match, spotlight=None):
+def _body_search(candidates, parsed, label, allowed, budget, home, matcher=_match, spotlight=None, raw_query=""):
     result = {"results": [], "notes": []}
     from .findindex import Index
     rows = _rank(candidates, parsed, label, group=False, strict=True, matcher=matcher)
@@ -566,9 +647,19 @@ def _body_search(candidates, parsed, label, allowed, budget, home, matcher=_matc
     phrase_groups = [[phrase, translated] if (translated := " ".join(parsed["aliases"].get(w, w).casefold() for w in phrase.split())) != phrase
                      else [phrase] for phrase in parsed["phrases"]]
     phrases = list(dict.fromkeys(p for group in phrase_groups for p in group))
+    sim_map = {}
     with Index(home, allowed) as index:
         counts = index.ensure(paths, budget_s=budget, allowed=candidates)
         hits = index.search(phrases, paths=paths, limit=max(1, len(paths)))
+        if not hits and not re.search(r'["\'“”]', raw_query) and any(" " in p for p in phrases):
+            words = list(dict.fromkeys(w for p in phrases for w in p.split() if len(w) > 1 and w not in BODY_STOP))
+            if len(words) >= 2:
+                word_hits = index.search(words, paths=paths, limit=max(1, len(paths)))
+                hits = [h for h in word_hits if len(set(h["phrases"])) == len(words)]
+                if hits:
+                    phrase_groups = [[w] for w in words]
+        if hits:
+            sim_map = index.similar_images([h["path"] for h in hits[:5]], allowed_paths=paths, limit=3)
         unsupported = ", ".join(sorted(index.unsupported_formats)) or "없음"
         truncated = index.truncated
         failures = index.failures
@@ -589,12 +680,22 @@ def _body_search(candidates, parsed, label, allowed, budget, home, matcher=_matc
         if any(phrase in findeval.nfc(hit["path"].stem).casefold() for phrase in hit["phrases"]):
             row["score"] += 500
             row["reasons"].append("본문 구절이 이름에도 일치")
+        text_phrases = hit.get("text_phrases", hit["phrases"])
+        tag_phrases = hit.get("tag_phrases", [])
         row["reasons"].extend((f"이미지 속 글자에서 '{phrase}' 발견" if hit["format"] == "ocr" else f"본문에 '{phrase}' 포함") + (f" ({location})" if location else "")
-                              for phrase, location in zip(hit["phrases"], hit["locations"]))
+                              for phrase, location in zip(text_phrases, hit["locations"]))
+        row["reasons"].extend(f"사진 내용 '{phrase}' 일치" for phrase in tag_phrases)
         row["flags"].append(hit["format"] + " 본문 확인")
         if hit["truncated"]:
             row["flags"].append("본문 일부만 확인(잘림)")
         row["snippet"] = hit["snippet"]
+        for sim_p in sim_map.get(hit["path"], ()):
+            if sim_p in candidates and all(Path(s["path"]) != sim_p for s in row.get("siblings", [])):
+                row.setdefault("siblings", []).append({
+                    "path": sim_p,
+                    "modified": datetime.fromtimestamp(candidates[sim_p][0].st_mtime).date().isoformat(),
+                    "reason": "비슷한 사진",
+                })
         ranked.append(row)
     hit_paths = {hit["path"] for hit in hits}
     dataless = {p for p in paths if p not in hit_paths and getattr(candidates[p][0], "st_flags", 0) & DATALESS}
@@ -671,7 +772,7 @@ def _used_dates(output, count):
 
 
 def search(text, roots=None, now=None, limit=10, spotlight=True, runner=None,
-           body=None, budget=20, home=findeval.HOME):
+           body=None, budget=20, home=findeval.HOME, engine=None):
     if not math.isfinite(budget) or budget < 0:
         raise ValueError("budget은 0 이상이어야 합니다.")
     if limit < 1:
@@ -711,11 +812,14 @@ def search(text, roots=None, now=None, limit=10, spotlight=True, runner=None,
         safe = _safe_path(path)
         if safe is not None and safe.is_dir() and safe not in allowed:
             allowed.append(safe)
-    token = _PRIOR.set({"home": home, "roots": allowed}) if os.environ.get("RO_EDITION") == "pro" else None
+    token = _PRIOR.set({"home": home, "roots": allowed, "engine": engine,
+                        "pro_cards": os.environ.get("RO_EDITION") == "pro"}) if engine is not False else None
+    folders = _FOLDERS.set({})
     try:
         return _search_in(text, parsed, result, allowed, now, limit, spotlight, runner, use_body,
                           forced_body_terms, budget, home, body)
     finally:
+        _FOLDERS.reset(folders)
         if token is not None:
             _PRIOR.reset(token)
 
@@ -775,7 +879,7 @@ def _search_in(text, parsed, result, allowed, now, limit, spotlight, runner, use
     scored = [] if use_body else _score(candidates, parsed, label, matcher=matcher)
     ranked = _group(scored)
     personal = _PRIOR.get()
-    if personal is not None and not use_body and parsed["terms"]:
+    if personal is not None and personal.get("pro_cards") and not use_body and parsed["terms"]:
         from . import cards
         existing_paths = {row["path"].resolve() for row in ranked}
         moved_rows = []
@@ -794,7 +898,9 @@ def _search_in(text, parsed, result, allowed, now, limit, spotlight, runner, use
     # 일부 낱말만 이름에 맞은 경우: 이름 결과는 그대로 앞에 두고 본문 적중은 뒤에 덧붙인다
     some_named = automatic and any(row["name_exact"] for _, row, _ in scored)
     if automatic:
-        parsed["phrases"] = [term for term in parsed["terms"] if len(term) > 1 and term not in BODY_STOP]
+        parsed["phrases"] = [term for term in parsed["terms"]
+                             if (len(term) > 1 or ("이미지" in parsed["kinds"] and term in VISUAL_1CHAR))
+                             and term not in BODY_STOP]
         automatic = bool(parsed["phrases"])
         parsed["body"] = automatic
     if candidates and (use_body or automatic):
@@ -806,7 +912,7 @@ def _search_in(text, parsed, result, allowed, now, limit, spotlight, runner, use
         started = time.monotonic()
         try:
             found = _body_search(candidates, body_parsed, label, allowed, budget, home, matcher,
-                                 command if spotlight else None)
+                                 command if spotlight else None, raw_query=text)
             result["notes"].extend(found["notes"])
             if automatic and time.monotonic() - started >= budget:
                 result["notes"].append("본문 시간 예산 초과: 이름 검색 결과 유지")
@@ -835,10 +941,17 @@ def _search_in(text, parsed, result, allowed, now, limit, spotlight, runner, use
                 ranked = []
                 for members in families.values():
                     row = next(iter(members.values()))
+                    prior_sibs = list(row.get("siblings", []))
                     others = sorted((p for p in members if p != row["path"]),
                                     key=lambda p: (-candidates[p][0].st_mtime, str(p)))
-                    row["siblings"] = [{"path": p, "modified": datetime.fromtimestamp(candidates[p][0].st_mtime).date().isoformat()}
-                                       for p in others[:3]]
+                    fam_sibs = [{"path": p, "modified": datetime.fromtimestamp(candidates[p][0].st_mtime).date().isoformat()}
+                                for p in others[:3]]
+                    seen_sib = {Path(s["path"]) for s in fam_sibs}
+                    for ps in prior_sibs:
+                        if Path(ps["path"]) not in seen_sib and len(fam_sibs) < 4:
+                            fam_sibs.append(ps)
+                            seen_sib.add(Path(ps["path"]))
+                    row["siblings"] = fam_sibs
                     if others:
                         row["flags"].append(f"다른 버전 {len(others)}개")
                     ranked.append(row)
@@ -861,7 +974,7 @@ def _search_in(text, parsed, result, allowed, now, limit, spotlight, runner, use
                 raise
             result["notes"].append("본문 색인 확인 실패: 이름 검색 결과 유지")
     result["results"] = ranked[:limit]
-    if personal is not None and result["results"]:
+    if personal is not None and personal.get("pro_cards") and result["results"]:
         from . import cards
         for row in result["results"][:5]:
             rels = cards.related_cards(row["path"], home=personal["home"], allowed=allowed, limit=3)
@@ -918,9 +1031,9 @@ def _search_in(text, parsed, result, allowed, now, limit, spotlight, runner, use
     return result
 
 
-def searcher(roots=None, home=findeval.HOME):
+def searcher(roots=None, home=findeval.HOME, *, engine=None, spotlight=True):
     def find(query, now=None):
-        result = search(query, roots=roots, now=now, limit=20, home=home)
+        result = search(query, roots=roots, now=now, limit=20, spotlight=spotlight, home=home, engine=engine)
         find.errors += "Spotlight 사용 불가" in result["notes"]
         return [item["path"] for row in result["results"] for item in (row, *row.get("siblings", []))]
     find.errors = 0

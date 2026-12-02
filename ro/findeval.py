@@ -3,6 +3,7 @@
 CLI 범위는 config.roots, 미설정 시 Downloads/Documents/Desktop이다.
 API에서 별도 roots로 생성했다면 run에도 같은 roots를 전달한다.
 """
+import functools
 import json
 import os
 import random
@@ -55,14 +56,19 @@ def default_roots(home=HOME):
 def path_parts(path):
     """차단 검사 대상 경로 요소. iCloud Drive 폴더 하나만 Library 차단의 예외다."""
     p = Path(path)
-    drive = Path(ICLOUD_DRIVE).expanduser()
-    return p.relative_to(drive).parts if p == drive or p.is_relative_to(drive) else p.parts[1:]
+    s, drive = str(p), str(Path(os.path.expanduser(ICLOUD_DRIVE)))
+    if s == drive:
+        return ()
+    if s.startswith(drive + os.sep):
+        return tuple(s[len(drive) + 1:].split(os.sep))
+    return p.parts[1:]
 
 
 def _roots(roots):
     return [Path(r).expanduser().absolute() for r in roots]
 
 
+@functools.lru_cache(maxsize=65536)   # 이름 문자열에만 달린 순수 함수: 같은 폴더 이름을 파일마다 다시 검사하지 않는다
 def _blocked(name):
     return (name.startswith((".", "~$")) or name in SKIP_DIRS or name == "Library"
             or is_sensitive(nfc(name)) or log.redact(name) != name)
@@ -437,10 +443,22 @@ def run(searcher, questions, k=5, roots=None, moves=None):
             "total": metrics(rows)}
 
 
+def ab_engine(questions, roots=None, home=HOME, k=3, spotlight=True):
+    """E3 지표: 같은 질문 세트를 때 찾기 엔진 순위 신호 켬(engine=True)/끔(engine=False)으로 채점해 MRR 차이를 잰다."""
+    from . import find
+    on_res = run(find.searcher(roots=roots, home=home, engine=True, spotlight=spotlight), questions, k=k, roots=roots)
+    off_res = run(find.searcher(roots=roots, home=home, engine=False, spotlight=spotlight), questions, k=k, roots=roots)
+    mrr_on = on_res["total"]["mrr"]
+    mrr_off = off_res["total"]["mrr"]
+    delta = round(mrr_on - mrr_off, 6)
+    return {"mrr_on": mrr_on, "mrr_off": mrr_off, "delta_mrr": delta,
+            "keep_engine": delta >= find.E3_MIN_DELTA, "on": on_res, "off": off_res}
+
+
 def display_path(path):
     p = Path(path).expanduser().resolve()
     home = Path.home().resolve()
-    return log.redact(str(Path("~") / p.relative_to(home)) if p.is_relative_to(home) else str(p))
+    return log.printable(log.redact(str(Path("~") / p.relative_to(home)) if p.is_relative_to(home) else str(p)))
 
 
 def report(result):

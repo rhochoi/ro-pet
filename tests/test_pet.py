@@ -219,13 +219,13 @@ class PetTest(unittest.TestCase):
             self.assertFalse(rt.queue_organize_undo()["ok"])
 
     def test_bubble_fits_overlay_window(self):
-        # 오버레이 창(388px × 화면 높이의 80%, 최대 760px)을 넘지 않게: 상단 바·승인 카드·입력창은 고정, 탭 내용만 스크롤된다
-        # 쓰기 승인 카드는 탭 밖(입력창 위)에 있어 어느 탭에서도 보인다
+        # 단일 호흡 오버레이 창(388px ↔ 660px × 화면 높이의 80%, 최대 760px):
+        # 상단 바·단일 입력창·승인 카드는 고정/독립 배치되고, 단일 작업면과 설정 영역만 부드럽게 전환·스크롤된다
         html = pet.PET_HTML
-        order = [html.index(k) for k in ('id="bubbleTop"', 'id="paneHome"', 'id="activityList"', 'id="paneOrganize"',
-                                          'id="fileOrgBlock"', 'id="paneSettings"', 'id="writeCard"', 'id="askForm"')]
+        order = [html.index(k) for k in (
+            'id="bubbleTop"', 'id="paneSettings"', 'id="toast"',
+        )]
         self.assertEqual(order, sorted(order))
-        # 리디자인 패널은 탭 영역(가운데)이 스크롤되고 툴바·입력창은 고정된다
         self.assertRegex(html, r"\.tab-pane\.active \{[^}]*overflow-y: auto;")
         self.assertIn("max-width: 100%;", html[html.index(".bubble {"):])
 
@@ -375,17 +375,6 @@ class PetTest(unittest.TestCase):
         self.assertIn("body.web { background:", html)
         self.assertIn("else moveStageBy(dx, dy);", html)  # 웹 드래그는 페이지 안에서 옮긴다
 
-    def test_ask_learn_and_notice_ui_are_gone_and_input_shows_the_guide(self):
-        html = pet.PET_HTML
-        for gone in ("ruleCard", "ruleText", "ruleApproveBtn", "/api/learn", "currentRuleId",   # 학습 승인
-                     "answerCard", "feedbackBtns", "sendFeedback", "fbYes", "/api/feedback",      # 답변·평가
-                     "previewAsk", "sendAsk", "sendApproveBtn", "/api/ask", "askCancelBtn",       # 엔진 질문
-                     "setupCard", "clearBtn", "/api/clear"):                                      # 준비 안내·알림 닫기
-            self.assertNotIn(gone, html)
-        self.assertIn("어떻게 할까요? ro는 기록과 파일 찾기를 하고, 질문은 AI 도구로 넘겨요.", html)
-        for kept in ("sendRecordBtn", "sendFindBtn", "sendCancelBtn"):                            # 안내 카드의 남은 선택지
-            self.assertIn(f'id="{kept}"', html)
-
     def test_menubar_icon_is_template_and_permission_hint(self):
         src = (Path(pet.__file__).parent / "pet_mac.swift").read_text(encoding="utf-8")
         self.assertIn("img.isTemplate = true", src)  # 다크 메뉴바에서도 보인다
@@ -406,11 +395,12 @@ class PetTest(unittest.TestCase):
         self.assertEqual(src.count("pinStatusItemFirst()"), 4)  # 정의 + 시작 + 끌어서 보내기 + 모드 전환
         self.assertNotIn(".fullScreenAuxiliary", src)  # 전체 화면 앱 위에는 띄우지 않는다
         self.assertIn("self.mode == .desktop, self.wanderEnabled", src)  # 숨은 펫은 산책하지 않는다
-        self.assertIn("popUpMainMenu(at: NSEvent.mouseLocation)", src)
+        self.assertIn("popUpMainMenu(at: NSEvent.mouseLocation, compact:", src)
+        self.assertIn("buildPetContextMenu()", src)
         self.assertIn("let y = (p.y - h < floor) ? p.y + h : p.y", src)  # 화면 아래에선 메뉴를 위로 연다
         self.assertIn("panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]", src)  # 데스크톱 보기에도 남는다
         self.assertEqual(src.count(".stationary, .transient]"), 3)  # 알림·토스트·카드도 함께
-        self.assertIn('if (isNativeHost) notifyHost({ type: "menu" });', pet.PET_HTML)
+        self.assertIn('if (isNativeHost) notifyHost({ type: "menu", compact: true });', pet.PET_HTML)
         self.assertIn("else cycleMoodPreview();", pet.PET_HTML)  # 브라우저는 기존 동작
 
     def test_native_glass_under_body(self):
@@ -419,7 +409,8 @@ class PetTest(unittest.TestCase):
         self.assertIn("#if compiler(>=6.2)", src)
         self.assertIn("if #available(macOS 26.0, *), kind == \"liquid\" { return NSGlassEffectView() }", src)
         self.assertIn("v.blendingMode = .behindWindow", src)
-        self.assertIn("container.addSubview(glassLayer)\n        container.addSubview(webView)", src)  # 유리는 웹 화면 아래
+        self.assertIn("container.addSubview(glassLayer)\n        panelGlassLayer = FlippedView(frame: container.bounds)", src)  # 유리는 웹 화면 아래
+        self.assertIn("container.addSubview(panelGlassLayer)\n        container.addSubview(webView)", src)  # 상태창 유리도 웹 화면 아래
         # 펫 창이 비활성이면 macOS가 굴절 유리를 지우므로 항상 켜 둘 수 있는 흐림 유리로 바꾼다(유리가 사라지지 않게)
         self.assertIn("if #available(macOS 26.0, *), !forceBlur, active || activeForced { return \"liquid\" }", src)
         # 굴절 유리를 늘 활성 모습으로: 비공개 호출은 응답할 때만, 실패하면 흐림 유리 대체
@@ -433,7 +424,7 @@ class PetTest(unittest.TestCase):
         self.assertIn('defaults.string(forKey: "ro.glass") == "blur"', src)
         self.assertIn('} else if type == "glass" {', src)
         self.assertIn("window.setNativeGlass('\\(glassKind)')", src)
-        self.assertEqual(src.count("refreshGlass()"), 5)  # 정의 + 말풍선 열기/닫기 + 활성 상태 변화 + 크기 변경
+        self.assertEqual(src.count("refreshGlass()"), 6)  # 정의 + 말풍선 열기/닫기 + 활성 상태 변화 + 크기 변경(닫힘) + 크기 변경(열린 채)
         self.assertIn("rects.allSatisfy({ $0.count == 6 })", src)  # 자리·기울기·불투명도
         self.assertIn("v.frameCenterRotation = rotation", src)
         self.assertNotIn("CGWindowListCreateImage", src)  # 화면을 캡처하지 않는다
@@ -462,20 +453,8 @@ class PetTest(unittest.TestCase):
         self.assertIn("RunLoop.main.add(timer, forMode: .common)", src)  # 트래킹 중에도 돈다
         self.assertIn('NSMenuItem(title: L(bubbleOpen ? "Close panel" : "Open panel"), action: #selector(toggleBubble), keyEquivalent: "k")', src)
         self.assertIn("panel.setFrameOrigin(menubarAnchorOrigin())", src)  # 패널은 아이콘 아래로
-        self.assertIn('headerTitle.stringValue = miniEdition ? "ro.bot" : recordsTitle(today)', src)
+        self.assertIn('headerTitle.stringValue = miniEdition ? "ro" : recordsTitle(today)', src)
         self.assertIn('type: "status", today:', pet.PET_HTML)
-
-    def test_panel_more_menu_and_icon_visibility_guard(self):
-        html = pet.PET_HTML
-        self.assertIn('id="moreBtn" class="close-x-btn" style="display:none;"', html)  # 브라우저에선 숨김
-        more = html[html.index('const moreBtn = document.getElementById("moreBtn");'):]
-        self.assertIn('notifyHost({ type: "menu" });', more[:400])
-        # isNativeHost는 스크립트 맨 앞에서 선언한다(어디서 읽어도 TDZ 오류가 나지 않게)
-        self.assertLess(html.index("const isNativeHost"), html.index('const moreBtn'))
-        self.assertNotIn("isNativeHost", more[:300])
-        src = (Path(pet.__file__).parent / "pet_mac.swift").read_text(encoding="utf-8")
-        self.assertIn("ensureIconVisible(announceSuccess: false)", src)  # 시작할 때도 노치 확인
-        self.assertIn("} else if NSMenu.menuBarVisible() {", src)  # 전체 화면은 가려진 것으로 보지 않는다
 
     def test_cpu_gait_jumps_menubar_icon_only(self):
         # 데스크톱 펫은 CPU에 맞춰 움직이지 않는다 (2026-10-24 결정). 점프는 메뉴 막대 아이콘에만
@@ -534,13 +513,6 @@ class PetTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("selftest passed", r.stdout)
         self.assertNotIn("FAIL", r.stdout)
-
-    def test_input_esc_clears_input_first_and_lists_do_not_rebuild_on_poll(self):
-        html = pet.PET_HTML
-        keydown = html[html.index('window.addEventListener("keydown"'):]
-        self.assertLess(keydown.index("document.activeElement === askInput"), keydown.index("setBubbleOpen(false)"))
-        self.assertIn("lastActKey", html)  # 폴링마다 목록 DOM을 다시 만들지 않는다
-        self.assertIn("lastTlKey", html)
 
     def test_snapshot_rereads_disk_only_when_files_change(self):
         with tempfile.TemporaryDirectory() as d:

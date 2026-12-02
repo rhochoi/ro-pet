@@ -284,19 +284,18 @@ class FindTest(unittest.TestCase):
         self.assertEqual(typo["relaxed"][0]["condition"], "typo")
         self.assertEqual(self.paths(typo["relaxed"][0]), [good])
 
-    def test_pro_breaks_ties_with_past_picks_but_mini_does_not(self):
+    def test_engine_breaks_ties_with_past_picks_only_when_consented(self):
         a = self.file("보고서/견적서.pdf")
         b = self.file("자료/견적서.pdf")
         from ro import findsignals
         picked = lambda path, roots: 3 if "자료" in str(path) else 0
         with patch.object(findsignals, "prior", return_value=picked):
-            with patch.dict(os.environ, {"RO_EDITION": "pro"}):
-                pro = self.paths(self.search("견적서"))
             with patch.dict(os.environ, {"RO_EDITION": "mini"}):
-                mini = self.paths(self.search("견적서"))
-        self.assertEqual(pro[0], b)
-        self.assertEqual(set(mini), {a, b})
-        self.assertNotEqual(mini, pro)  # mini는 이름·경로 기준 정렬 그대로
+                before = self.paths(self.search("견적서", home=str(self.base / "ro-off")))
+                after = self.paths(self.search("견적서", home=str(self.base / "ro-on"), engine=True))
+        self.assertEqual(after[0], b)
+        self.assertEqual(set(before), {a, b})
+        self.assertNotEqual(before, after)  # 동의 전·엔진 끔에서는 이름·경로 기준 정렬 그대로
 
     def test_pro_uses_card_sha_before_hashing(self):
         a = self.file("x.pdf")
@@ -784,9 +783,10 @@ def reference_match(term, name, stem, short_typo=False):
         position = findeval.choseong(stem).find(term)
         if position >= 0:
             return 200, position, "초성 일치"
-    if find._one_edit(term, stem):
+    # 2026-11-25 감사: 한 글자끼리·세 글자 영문의 긴 이름 속 오타는 소음이라 뺐다(FA-12)
+    if min(len(term), len(stem)) >= 2 and find._one_edit(term, stem):
         return 100, 0, "오타 1자 허용"
-    if len(term) >= 3 or (short_typo and len(term) >= 2):
+    if len(term) >= (4 if term.isascii() and not short_typo else 3) or (short_typo and len(term) >= 2):
         for size in (len(term), len(term) + 1, len(term) - 1):
             for position in range(len(stem) - size + 1):
                 if find._one_edit(term, stem[position:position + size]):
@@ -917,9 +917,9 @@ def test_f6_parallel_spotlight_order_and_failure(tmp_path, fail):
                 active -= 1
         return SimpleNamespace(returncode=int(fail and i == 1), stdout=str(paths[i]) + '\0')
     with patch.object(findeval, 'walk', return_value=[]):
-        serial = find.search('alpha beta gamma', roots=[tmp_path], runner=runner, body=False)
+        serial = find.search('alpha beta gamma', roots=[tmp_path], runner=runner, body=False, home=tmp_path / 'ro')
         with patch.object(find.subprocess, 'run', side_effect=runner):
-            parallel = find.search('alpha beta gamma', roots=[tmp_path], body=False)
+            parallel = find.search('alpha beta gamma', roots=[tmp_path], body=False, home=tmp_path / 'ro')
     assert parallel == serial
     assert peak == 3
     assert parallel['notes'].count('Spotlight 사용 불가') == int(fail)
@@ -938,10 +938,10 @@ def test_f6_mdls_batch_and_fallback(tmp_path, batch):
         if len(values) > 1 and batch != 'valid':
             return SimpleNamespace(returncode=int(batch == 'failed'), stdout='bad\0output')
         return SimpleNamespace(returncode=0, stdout='\0'.join(values))
-    serial = find.search('sample', roots=[tmp_path], runner=runner, body=False)
+    serial = find.search('sample', roots=[tmp_path], runner=runner, body=False, home=tmp_path / 'ro')
     calls.clear()
     with patch.object(find.subprocess, 'run', side_effect=runner):
-        parallel = find.search('sample', roots=[tmp_path], body=False)
+        parallel = find.search('sample', roots=[tmp_path], body=False, home=tmp_path / 'ro')
     assert parallel == serial
     assert len([args for args in calls if args[0] == 'mdls']) == (1 if batch == 'valid' else 4)
     assert find._used_dates('(null)\0', 1) == [None]

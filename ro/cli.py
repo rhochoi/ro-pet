@@ -1,6 +1,6 @@
 """ro 터미널 CLI.  python -m ro map | show"""
 import argparse
-import importlib.metadata
+import importlib
 import json
 import math
 import os
@@ -10,8 +10,23 @@ import sys
 import time
 from pathlib import Path
 
-from . import (activity, config, engines, find, findeval, findsignals, handoff, harden, log, mapper, organize, pet, selfupdate,
-               setup as setup_mod, storage)
+from . import config
+
+
+class _Lazy:
+    """하위 명령에 필요한 모듈만 그때 불러온다(docs/PERF-DESIGN.md P6).
+    속성을 읽을 때마다 실제 모듈에서 찾으므로, 시험이 모듈을 바꿔 끼워도 그대로 보인다."""
+
+    def __init__(self, name):
+        self._name = name
+
+    def __getattr__(self, attr):
+        return getattr(importlib.import_module(self._name, __package__), attr)
+
+
+(activity, engines, find, findeval, findsignals, findui, handoff, harden, log, mapper, organize, pet, selfupdate, setup_mod,
+ storage) = (_Lazy("." + name) for name in ("activity", "engines", "find", "findeval", "findsignals", "findui", "handoff", "harden",
+                                             "log", "mapper", "organize", "pet", "selfupdate", "setup", "storage"))
 
 DEFAULT_OUT = "~/.ro/map.json"
 
@@ -43,10 +58,23 @@ def _check_find_roots(raw_roots):
 
 
 def _version():
+    import importlib.metadata
     try:
         return importlib.metadata.version(selfupdate.PACKAGE)
     except importlib.metadata.PackageNotFoundError:
         return "개발 체크아웃(미설치)"
+
+
+class _VersionAction(argparse.Action):
+    """argparse의 version과 같게 보이되, 버전은 --version을 눌렀을 때만 읽는다(--help마다 importlib.metadata를 부르지 않게)."""
+
+    def __init__(self, option_strings, dest=argparse.SUPPRESS, default=argparse.SUPPRESS,
+                 help="show program's version number and exit"):
+        super().__init__(option_strings, dest=dest, default=default, nargs=0, help=help)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        print(f"ro {_version()}")
+        parser.exit()
 
 
 def main(argv=None):
@@ -71,7 +99,9 @@ def _run(argv):
         from . import cards
         return cards.main(argv[1:])
     ap = argparse.ArgumentParser(prog="ro", description="ro — 내 Mac 파일을 말로 찾고, 승인한 것만 정리하는 로컬 전용 도구.")
-    ap.add_argument("--version", action="version", version=f"ro {_version()}")
+    ap.add_argument("--version", action=_VersionAction)
+    if not argv:   # 명령 없이 부르면 영어 오류 대신 할 수 있는 일을 보여 준다
+        argv = ["--help"]
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("map", help="읽기 전용 스캔으로 지도 생성")
     m.add_argument("--roots", nargs="+", help="스캔할 폴더(기본: ~/.ro/config.json의 roots, 없으면 ~/Developer ~/Projects)")
@@ -88,13 +118,14 @@ def _run(argv):
     body_flags.add_argument("--no-body", dest="body", action="store_false", help="이름·메타데이터만 검색")
     fn.add_argument("--budget", type=float, default=20, help="본문 색인·검색 시간 예산(초, 기본 20)")
     fi = sub.add_parser("find-index", help="로컬 본문 색인 관리")
-    fi.add_argument("action", choices=["status", "clear", "prune"])
+    fi.add_argument("action", nargs="?", default="status", choices=["status", "clear", "prune"])
 
+    fn.add_argument("--verbose", "-v", action="store_true", help="본문 확인 범위·지원 형식까지 자세히")
     fn.add_argument("--n", type=int, default=10, help="최대 결과 수(기본 10)")
     fn.add_argument("--no-spotlight", action="store_true", help="Spotlight 보강·받은 날짜 조회 생략")
     fn.add_argument("--root", nargs="+", action="extend", help="검색할 폴더 직접 지정(기본: 설정 또는 주요 폴더)")
     signals = sub.add_parser("find-signals", help="검색 사용 신호 관리(기본 꺼짐)")
-    signals.add_argument("action", choices=["on", "off", "status", "show", "summary", "clear"])
+    signals.add_argument("action", nargs="?", default="status", choices=["on", "off", "status", "show", "summary", "clear"])
     signals.add_argument("--n", type=int, default=20)
     pick = sub.add_parser("find-pick", help="직전 검색 결과 선택 또는 못 찾음 기록")
     pick.add_argument("rank", help="결과 번호 또는 none")
@@ -164,15 +195,18 @@ def _run(argv):
     a.add_argument("--engine", choices=["claude", "codex", "agy"], help="codex는 예전 기록과 맞추려고 남김")
     t = lsub.add_parser("tail", help="최근 이벤트")
     t.add_argument("-n", type=int, default=10)
+    t.add_argument("--date", help="YYYY-MM-DD(기본: 오늘)")
     dl = lsub.add_parser("delete", help="기록 삭제(되돌릴 수 없음)")
     dl.add_argument("--before", help="YYYY-MM-DD 이전만 삭제(생략하면 전부)")
     dl.add_argument("--yes", action="store_true")
     sm = lsub.add_parser("summary", help="일일 요약")
     sm.add_argument("--date", default=time.strftime("%Y-%m-%d"))
-    pt = sub.add_parser("pet", help="코덱스 펫 스타일 데스크톱 오버레이 + 메뉴바 비서")
+    pt = sub.add_parser("pet", help="화면과 메뉴 막대에 ro 띄우기")
     pt.add_argument("--port", type=int, default=0, help="로컬 서버 포트 (기본: 자동 할당)")
     pt.add_argument("--browser", action="store_true", help="데스크톱 오버레이 대신 브라우저로 열기")
+    pt.add_argument("--wander", action="store_true", help="걸어다니기 켜기(이제 기본이라 생략해도 된다)")
     pt.add_argument("--no-wander", action="store_true", help="돌아다니기 끄기")
+    pt.add_argument("--no-kill", action="store_true", help="이미 실행 중인 ro 펫을 종료하지 않고 별도로 띄우기")
     pt.add_argument("--status", action="store_true", help="현재 펫 표정·층 상태를 JSON으로 출력 후 종료")
     pt.add_argument("--build", action="store_true", help="macOS 네이티브 오버레이 바이너리만 컴파일")
     args = ap.parse_args(argv)
@@ -275,16 +309,19 @@ def _run(argv):
         def show(rows):
             for number, row in enumerate(rows, len(shown) + 1 if recording else 1):
                 details = " · ".join(row["reasons"] + row["flags"])
-                print(f"{number}. {findeval.display_path(row['path'])} — {details}")
+                print(f"{number}. {findeval.display_path(row['path'])} — {log.printable(details)}")
                 for sibling in row.get("siblings", []):
                     print(f"   ↳ 비슷한 파일: {findeval.display_path(sibling['path'])} — 수정 {sibling['modified']}")
                 if row.get("snippet"):
-                    print(f"   {row['snippet']}")
+                    print(f"   {log.printable(row['snippet'])}")
             shown.extend(rows)
         show(result["results"])
         notes = result["notes"]
         if not shown and not result["relaxed"]:
             notes = [n for n in notes if not n.startswith(("후보 ", "지원 범위:", "이름에 없어 "))]
+        if not args.verbose:
+            # 찾은 게 있으면 결과만 보인다. 못 본 파일이 있다는 사실만은 한 줄로 남긴다(없는 척하지 않는다)
+            notes = findui.short_notes(notes)
         for note in notes:
             print(note)
         for relaxed in result["relaxed"]:
@@ -303,7 +340,8 @@ def _run(argv):
             if args.find_eval_cmd == "gen":
                 _pos_int(args.n, "--n")
                 questions = findeval.gen(roots, args.n, args.seed, set_name=args.set_name, body=not args.no_body)
-                print(f"질문 {len(questions)}개 저장: {findeval.display_path(findeval._file(config.HOME, args.set_name))}")
+                print(f"질문 {len(questions)}개 저장: {findeval.display_path(findeval._file(config.HOME, args.set_name))}"
+                      + ("" if questions else " — 검색 폴더에 질문을 만들 파일이 없습니다"))
             elif args.find_eval_cmd == "add":
                 q = findeval.add(args.query, args.path, args.type, set_name=args.set_name)
                 print(f"추가: {q['type']} / {q['id']}")
@@ -380,9 +418,12 @@ def _run(argv):
             print(f"- {f}")
         if fixed:
             print(f"권한 조정 {len(fixed)}건")
-        print("이상 없음" if not findings else f"발견 {len(findings)}건")
+        print("이상 없음" if not findings else f"발견 {len(findings)}건" + ("" if args.fix or not any(
+            f.startswith("권한 과다") for f in findings) else " — 권한만 조정하려면: ro audit --fix"))
         log.append("audit", f"발견 {len(findings)}건, 조정 {len(fixed)}건")
-        raise SystemExit(1 if [f for f in findings if "권한" not in f or not args.fix] else 0)
+        # 고친 권한만 해결로 본다. 고치지 못한 권한이나 파일 이름에 '권한'이 든 다른 문제를 정상으로 끝내지 않는다
+        left = [f for f in findings if not (args.fix and f.startswith("권한 과다") and f.split(": ", 1)[-1] in fixed)]
+        raise SystemExit(1 if left else 0)
     elif args.cmd == "storage":
         _pos_int(args.top, "--top")
         _nonneg_float(args.budget, "--budget")
@@ -405,8 +446,12 @@ def _run(argv):
         log.append("storage", f"캐시 {storage.human(report['cache_total'])}, SQLite 빈 공간 {len(report['sqlite'])}개")
     elif args.cmd == "eval":
         results = harden.evaluate()
-        for name, ok in results:
-            print(f"{'PASS' if ok else 'FAIL'}  {name}")
+        for principle, rows in harden.by_principle(results):   # 원칙(identity/principles.md)마다 묶어 보여 준다
+            print(f"\n[{principle}]")
+            for name, ok in rows:
+                print(f"{'PASS' if ok else 'FAIL'}  {name}")
+        print(f"\n{sum(ok for _, ok in results)}/{len(results)} 통과 — 이 Mac에서 방금 다시 검사했습니다"
+              "(검사는 임시 폴더에서만 하고 내 파일은 건드리지 않습니다).")
         failed = [n for n, ok in results if not ok]
         log.append("eval", f"{len(results) - len(failed)}/{len(results)} 통과",
                    {"failed": failed})
@@ -418,7 +463,8 @@ def _run(argv):
                 print(f"기록: {e['ts']} [{e['kind']}] {e['summary']}")
             elif args.log_cmd == "tail":
                 _pos_int(args.n, "-n")
-                for e in log.read(time.strftime("%Y-%m-%d"))[-args.n:]:
+                day = log._valid_day(args.date) if args.date else time.strftime("%Y-%m-%d")
+                for e in log.read(day)[-args.n:]:
                     print(f"{e['ts']} [{e['kind']}] {e['summary']}")
             elif args.log_cmd == "delete":
                 if not args.yes:
@@ -432,7 +478,7 @@ def _run(argv):
         if not 0 <= args.port <= 65535:
             raise SystemExit("--port 값은 0~65535 사이여야 합니다.")
         if args.status:
-            st = pet.PetRuntime().snapshot()
+            st = pet.PetRuntime(recover=False).snapshot()   # 보기만 하는 명령: 끝나지 않은 배치를 되돌리지 않는다
             print(json.dumps(st, ensure_ascii=False, indent=2))
             return
         if args.build:
@@ -440,7 +486,7 @@ def _run(argv):
             print(f"macOS 오버레이 빌드 완료: {out}")
             return
         pet.launch(port=args.port, mode="browser" if args.browser else "overlay",
-                   wander=not args.no_wander)
+                   wander=not args.no_wander, no_kill=args.no_kill)
     else:
         path = Path(args.map).expanduser()
         if not path.exists():

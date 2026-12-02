@@ -553,6 +553,29 @@ def _is_pro():
     return os.environ.get("RO_EDITION") == "pro"
 
 
+def clear(home=config.HOME):
+    """카드 색인(cards.db와 WAL)을 지운다. 원본 파일은 건드리지 않는다. 반환: 지운 파일 수."""
+    db, n = db_path(home), 0
+    for p in (db, *(db.with_name(db.name + s) for s in ("-wal", "-shm", "-journal"))):
+        if p.is_file() and not p.is_symlink():
+            p.unlink()
+            n += 1
+    return n
+
+
+def _summary(res):
+    """훑은 결과를 사람이 읽는 한 줄로."""
+    if res.get("skipped"):
+        return f"이번에는 건너뜀({res['skipped']})"
+    parts = [f"파일 {res.get('files', 0)}개"]
+    for key, label in (("new", "새로 담음"), ("same", "그대로"), ("moved", "옮겨짐"), ("resaved", "다시 저장됨"),
+                       ("replaced", "새 판으로 바뀜"), ("gone", "사라짐")):
+        if res.get(key):
+            parts.append(f"{label} {res[key]}")
+    tail = f" · 중간에 멈춤({res['stopped']}) — 다음에 이어서 훑습니다" if res.get("stopped") else ""
+    return " · ".join(parts) + f" · {res.get('seconds', 0)}초{tail} (읽기만 했습니다)"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ro cards", description="파일 카드 색인(ro pro 전용, 읽기 전용)")
     ap.add_argument("--pro", action="store_true", help=argparse.SUPPRESS)  # 예전 launchd 설정 호환용. 에디션을 바꾸지 않는다
@@ -563,6 +586,8 @@ def main(argv=None):
     sub.add_parser("periodic", help="주기 작업용(배터리 간격·Spotlight 보정 포함)")
     sub.add_parser("report", help="폴더 건강검진")
     sub.add_parser("agent", help="launchd 설정 미리 보기(등록하지 않음)")
+    cl = sub.add_parser("clear", help="카드 색인(이름·경로·이동 이력) 지우기")
+    cl.add_argument("--yes", action="store_true")
     a = ap.parse_args(argv)
     if not _is_pro():
         print("ro pro 전용 기능입니다.", file=sys.stderr)
@@ -576,11 +601,16 @@ def main(argv=None):
         return 1
     try:
         if a.cmd == "scan":
-            print(scan(a.roots, a.home))
+            print(_summary(scan(a.roots, a.home)))
         elif a.cmd == "periodic":
-            print(periodic(a.home))
+            print(_summary(periodic(a.home)))
         elif a.cmd == "report":
             _print_report(report(a.home))
+        elif a.cmd == "clear":
+            if not a.yes:
+                print("카드 색인을 지웁니다(되돌릴 수 없음, 파일은 그대로). 진행하려면: ro cards clear --yes")
+                return 0
+            print(f"카드 색인을 지웠습니다 · 파일 {clear(a.home)}개")
     except sqlite3.OperationalError as e:
         if "locked" not in str(e) and "busy" not in str(e):
             raise

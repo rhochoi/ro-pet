@@ -86,8 +86,13 @@ def _hook_entries(path, event="PreToolUse"):
         return None
     if not isinstance(data, dict):
         return None
+    hooks = data.get("hooks") or {}
+    # null·빈 값은 없는 것과 같지만, 모양이 다르면 손대지 않는다(중간까지 쓰다 멈추지 않게 계획 단계에서 거른다)
+    if not isinstance(hooks, dict) or any(v and not isinstance(v, list) for v in hooks.values()) \
+            or data.get("hooks") == []:
+        return None
     out = []
-    for ent in (data.get("hooks") or {}).get(event) or []:
+    for ent in hooks.get(event) or []:
         if isinstance(ent, dict):
             for hk in ent.get("hooks") or []:
                 if isinstance(hk, dict) and isinstance(hk.get("command"), str):
@@ -443,6 +448,15 @@ def _write_keep_mode(p, text, default=0o644):
     p.chmod(mode)
 
 
+def _event_list(data, event):
+    """settings의 event 훅 목록(없거나 null이면 만든다)."""
+    if not data.get("hooks"):
+        data["hooks"] = {}
+    if not data["hooks"].get(event):
+        data["hooks"][event] = []
+    return data["hooks"][event]
+
+
 def _copy_guard(bdir, entries, src=GUARD_SRC, dst=GUARD_DST):
     dst = _x(dst)
     backup = None
@@ -489,7 +503,7 @@ def connect_apply(plan_id, which=shutil.which, app_dirs=APP_DIRS):
                     p = _real(it["path"])
                     created = not p.exists()
                     data = json.loads(_read(p) or "{}")
-                    pre = data.setdefault("hooks", {}).setdefault("PreToolUse", [])
+                    pre = _event_list(data, "PreToolUse")
                     cmds = []
                     for mode, matcher in GUARD_MODES:
                         if mode in it["modes"]:
@@ -504,7 +518,7 @@ def connect_apply(plan_id, which=shutil.which, app_dirs=APP_DIRS):
                     p = _real(it["path"])
                     created = not p.exists()
                     data = json.loads(_read(p) or "{}")
-                    data.setdefault("hooks", {}).setdefault(RELAY_EVENT, []).append(
+                    _event_list(data, RELAY_EVENT).append(
                         {"matcher": RELAY_MATCHER, "hooks": [{"type": "command", "command": _relay_cmd()}]})
                     _write_keep_mode(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
                     entries.append({"op": "hooks", "path": str(p), "commands": [_relay_cmd()], "created": created,
@@ -646,7 +660,12 @@ def connect_cli(action="plan", yes=False, source_path=None):
     for n in plan["notes"]:
         print(f"  참고: {n}")
     if not plan["items"]:
-        print("설치된 도구는 모두 연결돼 있어요.")
+        st = [x for x in status() if x["app"] or x["cli"]]
+        linked = bool(st) and all(x["rules"] for x in st) and not any(x.get("hook") is False or x.get("relay") is False for x in st)
+        # 연결하지 못한 것이 있는데 '모두 연결'이라고 말하지 않는다
+        print("설치된 도구는 모두 연결돼 있어요." if linked else
+              "연결할 수 있는 AI 도구(Claude Code·Codex·Antigravity)가 이 Mac에 없어요." if not st else
+              "지금 바꿀 것은 없지만 모두 연결된 것은 아니에요(위 참고).")
         return 0
     if not yes:
         print("적용하려면: ro connect --yes   (ro connect undo는 ro가 넣은 것만 뺍니다)")

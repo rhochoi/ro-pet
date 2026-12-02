@@ -22,13 +22,16 @@
 import argparse
 import datetime
 import errno
+import functools
 import hashlib
+import inspect
 import json
 import os
 import re
 import secrets
 import shutil
 import stat
+import struct
 import sys
 import time
 import unicodedata
@@ -36,7 +39,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import detect, fsguard, fsutil, log, tidy
+from . import detect, fsguard, fsutil, journal, log, tidy
 from .extract import extract_text
 from .findeval import display_path
 from .mapper import is_sensitive
@@ -73,10 +76,18 @@ KEYWORDS = {
               "lecture", "thesis", "journal", "proceedings"),
 }
 ACTIONS = ("move", "quarantine", "keep")
-QUARANTINE_KINDS = ("duplicate", "extracted", "version", "stale")
+QUARANTINE_KINDS = ("duplicate", "extracted", "version", "similar_photo", "stale")
+IMAGE_MAGICS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"II*\x00", b"MM\x00*")
+SIMILAR_PHOTO_MIN = 0.90
+T2_WINDOW_DAYS = 30
+T2_UNDO_DAYS = 7
+T2_MAX_RATE = 0.10
+T2_MIN_BATCHES = 10
+RATCHET_CONFIDENCE = 0.8
 IMPORTANT = ("재무", "계약·서류")  # 옛 버전·오래됨 이유로는 치우지 않는 종류
 # 표·이미지처럼 키워드 세분을 하지 않는 파일도 이름이 이렇다면 같은 보호를 받는다(예: "KCC 경비 내역.xlsx")
-IMPORTANT_EXTRA = ("경비", "정산", "결산", "재무", "회계", "미수금", "세금", "예산", "영수")
+IMPORTANT_EXTRA = ("경비", "정산", "결산", "재무", "회계", "미수금", "세금", "예산", "영수",
+                   "신분증", "여권", "면허증", "주민등록", "가족관계", "진단서", "보험", "passport", "등기")
 STALE_DAYS = 180
 DATED = ("재무", "계약·서류")  # 문서 안의 날짜가 의미 있는 종류만 본문 날짜를 쓴다(나머지는 받은 날짜)
 JUNK_TITLE = re.compile(r"^(?:(?:untitled|제목\s*없음|document|download|file|scan|img|image|slide|"
@@ -84,9 +95,12 @@ JUNK_TITLE = re.compile(r"^(?:(?:untitled|제목\s*없음|document|download|file
 BAD_CHARS = re.compile(r'[/\\:*?"<>|\x00-\x1f\x7f]')
 LONG_DIGITS = re.compile(r"\d{6,}")  # 계좌·주민번호 의심 숫자열은 이름에 남기지 않는다
 COPY_MARK = re.compile(r"(\s*\(\d+\)|\s*사본|\s+copy)+\s*$", re.I)  # "(1) (1)"처럼 겹친 사본 표시까지
-NAME_DATE = re.compile(r"(?<!\d)(20\d\d)[-._년 ]?\s?(\d{1,2})[-._월 ]?\s?(\d{1,2})일?(?!\d)")
+# 붙여 쓴 날짜는 여덟 자리(20261102)만. 한 자리 달·날은 구분 기호가 있을 때만 — "2026년 11월 보고서"의 11을 1월 1일로
+# 쪼개면 이름도 날짜도 망가진다. 뒤에 주·차·분기가 오면 날이 아니라 순서다("11월 3주차")
+NAME_DATE = re.compile(r"(?<!\d)(20\d\d)(?:(?=\d{4}(?!\d))|[-._ ]\s?|년\s?)(\d{2}(?=\d{2}(?!\d))|\d{1,2}(?=\s?[-._ 월]))"
+                       r"(?:[-._ ]\s?|월\s?)?(\d{1,2})일?(?![\d주차]|\s?(?:주|분기|차))")
 # invoice_2026_09, 2026년 3월. '월'이 없으면 바로 뒤에 한글이 오지 않아야 한다("2026년 3분기"·"2026 1주차"는 달이 아님)
-NAME_MONTH = re.compile(r"(?<!\d)(20\d\d)[-._년 ]\s?(0?[1-9]|1[0-2])(?:월|(?![\d.가-힣]))")
+NAME_MONTH = re.compile(r"(?<!\d)(20\d\d)(?:[-._년 ]\s?(0?[1-9]|1[0-2])(?:월|(?![\d.가-힣]))|(0[1-9]|1[0-2])(?!\d))")
 VERSION_TAIL = re.compile(r"\s(?:v\d+(?:\.\d+)*|final|최종|\d+\.\d+(?:\.\d+)*)\b.*$", re.I)
 CAMERA = re.compile(r"^(?:img|dsc|dscn|pxl|mvimg|gopr|dji)[\s-]?\d{1,5}$", re.I)  # 카메라 번호는 그 자체가 이름(IMG_9도)
 TEXT_DATE = re.compile(r"(?<!\d)(20\d\d)\s?(?:[-./]|년)\s?(\d{1,2})\s?(?:[-./]|월)\s?(\d{1,2})(?!\d)")
@@ -172,7 +186,7 @@ def pick_date(path, st, category, text="", today=None):
             if v := _valid_date(*m.groups(), today):
                 return v, "본문"
     for m in NAME_MONTH.finditer(path.stem):
-        if v := _valid_date(*m.groups(), 1, today):
+        if v := _valid_date(m[1], m[2] or m[3], 1, today):
             return v, "이름(월)"
     born = getattr(st, "st_birthtime", st.st_mtime)
     return datetime.date.fromtimestamp(born), "받은 날"
@@ -274,8 +288,9 @@ def _candidates(root, dest_root, now, recent=None, skipped=None, dataless=None):
 
 
 def _learned_dest_dir(ext, home, dest_root, root, cache):
-    """ro pro + 학습 동의 시 확장자별 선호 폴더(ext_home)를 돌려준다. 홈 밖·원본 루트 안·링크는 제외."""
-    if os.environ.get("RO_EDITION") != "pro" or not ext:
+    """때 찾기 엔진 동의(moment.active) 시 확장자별 선호 폴더(ext_home)를 돌려준다. 홈 밖·원본 루트 안·링크는 제외."""
+    from . import moment
+    if not ext or not moment.active(home):
         return None
     if ext in cache:
         return cache[ext]
@@ -311,6 +326,7 @@ def scan(root=ROOT, dest_root=DEST_ROOT, extractor=extract, now=None, today=None
         raise ValueError(f"정리 결과 폴더 안은 스캔할 수 없습니다: {root}")
     ro_home = os.environ.get("RO_HOME", HOME) if home is None else home
     now = now or time.time()
+    min_conf = effective_min_confidence(ro_home, now=now)
     recent, unreadable, dataless = [], [], []
     files = list(_candidates(root, dest_root, now, recent, unreadable, dataless))
     texts = extractor([p for p, _ in files])
@@ -340,10 +356,10 @@ def scan(root=ROOT, dest_root=DEST_ROOT, extractor=extract, now=None, today=None
             "size": st.st_size, "mtime": int(st.st_mtime), "sha": digest, "category": cat,
             "dest": str(target_dir / f"{prefix}_{title}{ext}"),
             "learned_dir": str(learned_dir) if learned_dir is not None else None,
-            "confidence": conf, "review": conf < MIN_CONFIDENCE,
+            "confidence": conf, "review": conf < min_conf,
             "reasons": reasons + [f"날짜: {why}"], "edited": False,
             "action": "move", "kind": "classified", "keep": None, "tags": []})
-    _judge(root, readable_files, items, now, stale, stale_days)
+    _judge(root, readable_files, items, now, stale, stale_days, ro_home=ro_home)
     # 이름 충돌(_2)은 판정 뒤에 정한다: 치울 후보가 옮겨질 항목의 깨끗한 이름을 먼저 차지하지 않게
     for it in sorted(items, key=lambda i: i.get("action") != "move"):
         it["dest"] = str(_unique(Path(it["dest"]), taken))
@@ -371,7 +387,25 @@ def _mark(it, action, kind, reason, keep=None, review=False):
     it["reasons"] = [reason] + it["reasons"]
 
 
-def _judge(root, files, items, now, stale, stale_days):
+def _is_real_image(path):
+    ext = path.suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".heic", ".gif", ".webp", ".tiff", ".bmp"):
+        return False
+    try:
+        with path.open("rb") as f:
+            head = f.read(16)
+    except OSError:
+        return False
+    if any(head.startswith(m) for m in IMAGE_MAGICS):
+        return True
+    if head.startswith(b"RIFF") and head[8:12] == b"WEBP":
+        return True
+    if head.startswith(b"BM") and len(head) >= 14:
+        return True
+    return len(head) >= 12 and head[4:8] == b"ftyp"
+
+
+def _judge(root, files, items, now, stale, stale_days, ro_home=HOME):
     """분류가 끝난 항목에 치울 후보·보관을 판정한다(파일은 바꾸지 않는다). 한 파일에는 판정 하나만 남는다.
     탐지는 하위 폴더까지 보되 제안은 최상위 후보(items)에만 붙는다."""
     by_key = {_k(i["path"]): i for i in items}
@@ -414,6 +448,33 @@ def _judge(root, files, items, now, stale, stale_days):
             else:  # 본문을 비교할 수 없으면(이미지·짧은 글·미지원 형식) 사람이 확인한다
                 _mark(it, "quarantine", "version", f"{keeper[0].name} 의 옛 버전으로 보이지만 내용 비교 불가 — 직접 확인",
                       keeper[0], review=True)
+    # 바이트가 다른 비슷한 사진은 1클릭 자동 정리(duplicate)에 넣지 않고 제안(review=True)으로만 표시한다(PIVOT-FREE.md 4절)
+    img_cands = [(p, st) for p, st in files if _k(p) not in claimed and _is_real_image(p)]
+    if len(img_cands) >= 2:
+        from . import ocr
+        if ocr.available(home=ro_home, timeout_s=30):
+            recognized = ocr.ocr_batch([p for p, _ in img_cands], timeout_s=30, home=ro_home)
+            vecs = {}
+            for p, _ in img_cands:
+                info = recognized.get(p)
+                feat = info.get("feature") if info else None
+                if isinstance(feat, (bytes, bytearray)) and len(feat) == ocr.FEATURE_BYTES:
+                    vecs[p] = struct.unpack("<64f", feat)
+            ordered = sorted((item for item in img_cands if item[0] in vecs),
+                             key=lambda x: (x[1].st_mtime, len(_nfc(x[0].name)), _nfc(str(x[0]))))
+            keepers = []
+            for p, _ in ordered:
+                it = by_key.get(_k(p))
+                if it is None or _k(p) in claimed:
+                    continue
+                v = vecs[p]
+                match_keep = next((kp for kp, kv in keepers if sum(a * b for a, b in zip(v, kv)) >= SIMILAR_PHOTO_MIN), None)
+                if match_keep is not None and not _important(it):
+                    claimed.add(_k(p))
+                    _mark(it, "quarantine", "similar_photo",
+                          f"{match_keep.name} 와 구도·장면이 비슷함 — 직접 확인", match_keep, review=True)
+                else:
+                    keepers.append((p, v))
     for it in items:
         days = int((now - it["mtime"]) / 86400)
         if days <= stale_days:
@@ -421,6 +482,90 @@ def _judge(root, files, items, now, stale, stale_days):
         it["tags"].append(f"오래됨 {days}일")
         if stale and it["action"] == "move" and _k(it["path"]) not in claimed and not _important(it):
             _mark(it, "quarantine", "stale", f"{days}일간 수정 없음")
+
+
+def folder_map(root=ROOT):
+    """폴더 전체 용량 지도(트리맵): 읽기 전용·절대 경로 미노출·비밀/숨김 제외."""
+    try:
+        target = check_root(root)
+    except (OSError, ValueError):
+        return {"total_bytes": 0, "total_items": 0, "tiles": []}
+    groups = {}
+    total_bytes = 0
+    total_items = 0
+    try:
+        entries = list(target.iterdir())
+    except OSError:
+        return {"total_bytes": 0, "total_items": 0, "tiles": []}
+    for entry in entries:
+        name = _nfc(entry.name)
+        if name.startswith((".", "~$")) or name.lower().endswith(PARTIAL):
+            continue
+        if is_sensitive(name) or log.redact(name) != name:
+            continue
+        try:
+            st = entry.lstat()
+        except OSError:
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            continue
+        if stat.S_ISDIR(st.st_mode):
+            size = _tree_bytes(entry)
+            cat = "폴더"
+        elif stat.S_ISREG(st.st_mode):
+            size = st.st_size
+            ext = entry.suffix.lower()
+            cat = "이미지/스크린샷" if ext in (".png", ".jpg", ".jpeg", ".heic", ".mov") and SCREENSHOT.match(name) \
+                else EXT_CATEGORY.get(ext, "기타")
+        else:
+            continue
+        total_bytes += size
+        total_items += 1
+        g = groups.setdefault(cat, {"category": cat, "bytes": 0, "count": 0, "samples": []})
+        g["bytes"] += size
+        g["count"] += 1
+        g["samples"].append((size, log.printable(log.redact(name))[:40]))
+    tiles = []
+    for g in sorted(groups.values(), key=lambda x: (-x["bytes"], -x["count"], x["category"])):
+        pct = round((g["bytes"] / total_bytes) * 100, 1) if total_bytes > 0 else round(100.0 / len(groups), 1)
+        top_names = [n for _, n in sorted(g["samples"], key=lambda s: (-s[0], s[1]))[:2]]
+        tiles.append({"category": g["category"], "bytes": g["bytes"], "count": g["count"],
+                      "pct": max(pct, 4.0) if g["count"] else 0.0, "raw_pct": pct, "top": top_names})
+    return {"total_bytes": total_bytes, "total_items": total_items, "tiles": tiles}
+
+
+def undo_metrics_7d(home=HOME, now=None):
+    """T2 지표: 최근 30일 정리 배치 중 7일 안에 되돌린(restore) 배치 비율(합격선 <= 10%)."""
+    now = time.time() if now is None else float(now)
+    cutoff = now - T2_WINDOW_DAYS * 86400
+    applied_at, restored_at = {}, {}
+    for e in read_journal(home):
+        if e.get("source") != "cleanup":
+            continue
+        b = e.get("batch")
+        if not b:
+            continue
+        ts = _epoch(e.get("ts", ""))
+        if ts <= 0:
+            continue
+        if e.get("op") in ("move", "quarantine"):
+            applied_at[b] = min(applied_at.get(b, ts), ts)
+        elif e.get("op") == "restore":
+            restored_at[b] = min(restored_at.get(b, ts), ts)
+    recent_batches = {b: t for b, t in applied_at.items() if t >= cutoff}
+    undone = sum(1 for b, t0 in recent_batches.items()
+                 if b in restored_at and 0 <= restored_at[b] - t0 <= T2_UNDO_DAYS * 86400)
+    total = len(recent_batches)
+    rate = (undone / total) if total else 0.0
+    return {"batches": total, "undone_7d": undone,
+            "undo_7d_rate": round(rate, 4), "pass_T2": rate <= T2_MAX_RATE}
+
+
+def effective_min_confidence(home=HOME, now=None):
+    m = undo_metrics_7d(home, now=now)
+    if m["batches"] >= T2_MIN_BATCHES and not m["pass_T2"]:
+        return RATCHET_CONFIDENCE
+    return MIN_CONFIDENCE
 
 
 def save_plan(plan, home=HOME):
@@ -538,6 +683,53 @@ def pending(home=HOME, sources=("cleanup", "organize", "tidy")):
     return out
 
 
+def _epoch(ts):
+    try:
+        return datetime.datetime.strptime(str(ts), "%Y-%m-%dT%H:%M:%S%z").timestamp()
+    except ValueError:   # 손으로 고친 기록: 순서만 흐려질 뿐 되돌리기를 막지 않는다
+        return 0.0
+
+
+def last_batch(home=HOME, moves=None):
+    """가장 최근에 되돌릴 수 있는 배치 (id, 남은 개수). 정리 기록과 확인 카드(저널) 배치를 함께 본다. 없으면 None."""
+    found = []
+    moves = pending(home) if moves is None else moves
+    if moves:
+        b = moves[-1]["batch"]
+        found.append((_epoch(moves[-1]["ts"]), b,
+                      sum(e["batch"] == b for e in moves)))
+    cards = journal.live(home)
+    if cards:
+        b, info, ms = cards[-1]
+        found.append((float(info.get("ts") or 0), b, len(ms)))
+    return max(found)[1:] if found else None
+
+
+def _card_trash(home):
+    """확인 카드(저널)로 격리된 배치 목록: trash_batches와 같은 모양."""
+    root = _trash_roots(home)["cleanup"].resolve()
+    out = []
+    for b, info, ms in journal.live(home):
+        es = [{"op": "quarantine", "source": "card", "batch": b, **m} for m in ms
+              if root in Path(m["dst"]).resolve().parents]
+        if es:
+            out.append({"source": "card", "batch": b, "entries": es, "when": float(info.get("ts") or 0)})
+    return out
+
+
+def _tree_bytes(p):
+    if not p.is_dir() or p.is_symlink():
+        return p.lstat().st_size
+    total = 0
+    for f in p.rglob("*"):
+        try:
+            if f.is_file() and not f.is_symlink():
+                total += f.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
 def _reserve(dst, unique=True):
     """목적지를 배타적으로 만들어 둔다(빈 자리 표시 파일). 확인과 이동 사이에 생긴 다른 파일을 덮어쓰지 않게 한다."""
     stem, ext, n = dst.stem, dst.suffix, 2
@@ -584,8 +776,8 @@ def _move_into(src, dst):
     if fsguard.is_dataless(src):  # 복사는 곧 내려받기다
         raise OSError(errno.EDEADLK, "iCloud에만 있어 복사하지 않음")
     shutil.copy2(src, dst)
-    if os.path.getsize(src) != os.path.getsize(dst):
-        raise OSError("복사 크기가 다름")
+    if _sha(src) != _sha(dst):   # 크기만 같고 내용이 깨진 복사본을 믿고 원본을 지우지 않는다
+        raise OSError("복사한 내용이 다름")
     os.unlink(src)
 
 
@@ -597,7 +789,21 @@ def _append(entry, home, source="cleanup"):
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
-def apply(ids=(), category=None, kind=None, home=HOME, log_dir=log.LOG_DIR):
+def _exclusive(fn):
+    """적용·되돌리기·비우기는 한 번에 하나만(펫과 터미널이 같은 파일을 동시에 옮기면 되돌림 기록이 어긋난다)."""
+    sig = inspect.signature(fn)
+
+    @functools.wraps(fn)
+    def run(*a, **k):
+        bound = sig.bind(*a, **k)
+        bound.apply_defaults()
+        with fsutil.locked(_cleanup_dir(bound.arguments["home"]) / "apply.lock"):
+            return fn(*a, **k)
+    return run
+
+
+@_exclusive
+def apply(ids=(), category=None, kind=None, home=HOME, log_dir=log.LOG_DIR, allow_similar=False):
     """지정한 id(또는 카테고리의 이동 항목, 종류별 치울 후보)만 처리한다. 치울 후보를 먼저 격리하고 그다음 옮긴다.
     반환: (batch, 적용 목록, 건너뜀 [(id, 이유)])."""
     plan = load_plan(home)
@@ -626,7 +832,8 @@ def apply(ids=(), category=None, kind=None, home=HOME, log_dir=log.LOG_DIR):
         if action == "keep":
             skipped.append((cid, "보관 항목 — 옮기려면 edit --category로 위치를 정하세요"))
             continue
-        if it["review"]:
+        user_similar = allow_similar and action == "quarantine" and it.get("kind") == "similar_photo"
+        if it["review"] and not user_similar:
             skipped.append((cid, "검토 필요 — edit로 카테고리를 확정한 뒤 적용하세요" if action == "move"
                             else "검토 필요(재무·계약 관련 중복) — 확인 후 edit ID --action quarantine로 확정하세요"))
             continue
@@ -669,7 +876,7 @@ def apply(ids=(), category=None, kind=None, home=HOME, log_dir=log.LOG_DIR):
             skipped.append((cid, str(e)))
             continue
         base = {"batch": batch, "id": cid, "src": str(src), "dst": str(dst), "sha": it["sha"], "root": str(root),
-                "decided": "user" if it.get("edited") else "ro"}  # 사람이 확정한 항목인지, ro 확신으로 접힌 항목인지
+                "decided": "user" if (it.get("edited") or user_similar) else "ro"}  # 사람이 확정한 항목인지, ro 확신으로 접힌 항목인지
         stamp = lambda: time.strftime("%Y-%m-%dT%H:%M:%S%z")
         try:  # 옮기기 전에 의도를 먼저 남긴다: 이후 어디서 끊겨도 되돌릴 근거가 남는다
             _append({**entry, **base, "op": "intent", "planned": entry["op"], "ts": stamp()}, home)
@@ -689,7 +896,10 @@ def apply(ids=(), category=None, kind=None, home=HOME, log_dir=log.LOG_DIR):
             if entry["op"] == "quarantine":
                 os.chmod(dst, 0o600)
         except OSError as e:
-            if src.exists():  # 옮기지 못했으면 자리 표시 파일을 치우고 취소를 남긴다
+            # 옮기지 못했으면 자리 표시 파일을 치우고 취소를 남긴다. 그사이 원본이 사라졌고 목적지가 빈 자리 그대로면
+            # 옮긴 것이 아니다(다른 앱이 먼저 옮김): 옮겼다고 적으면 빈 파일을 원본으로 알고 되돌리게 된다
+            empty = not src.exists() and dst.is_file() and dst.stat().st_size == 0 and it["size"] > 0
+            if src.exists() or empty:
                 if dst.is_file():
                     dst.unlink(missing_ok=True)
                 _prune_empty_dirs(dst.parent, stop_dir, remove_stop=(action != "quarantine"))
@@ -727,7 +937,8 @@ def _decided_counts(decided):
     return {"by_user": c["user"], "by_ro": c["ro"], "by_unknown": c[None]}
 
 
-KIND_LABELS = {"duplicate": "중복", "extracted": "풀린 압축", "version": "옛 버전", "stale": "오래됨", "manual": "직접 지정"}
+KIND_LABELS = {"duplicate": "중복", "extracted": "풀린 압축", "version": "옛 버전",
+               "similar_photo": "비슷한 사진", "stale": "오래됨", "manual": "직접 지정"}
 
 
 TRASH_DAYS = 7  # 격리 후 이만큼 지난 배치만 비울 수 있다(결정 ③)
@@ -767,11 +978,16 @@ def trash_batches(home=HOME, now=None):
     for g in groups.values():
         when = datetime.datetime.strptime(g["ts"], "%Y-%m-%dT%H:%M:%S%z").timestamp()
         present = [Path(e["dst"]) for e in g["entries"] if Path(e["dst"]).is_file() and not Path(e["dst"]).is_symlink()]
-        g.update(age_days=(now - when) / 86400, present=len(present), bytes=sum(p.stat().st_size for p in present))
+        g.update(when=when, age_days=(now - when) / 86400, present=len(present), bytes=sum(p.stat().st_size for p in present))
         out.append(g)
-    return sorted(out, key=lambda g: g["ts"])
+    for g in _card_trash(home):
+        present = [Path(e["dst"]) for e in g["entries"]]
+        g.update(age_days=(now - g["when"]) / 86400, present=len(present), bytes=sum(map(_tree_bytes, present)))
+        out.append(g)
+    return sorted(out, key=lambda g: g["when"])
 
 
+@_exclusive
 def purge(batches, home=HOME, log_dir=log.LOG_DIR):
     """격리 배치를 **영구 삭제**한다(되돌릴 수 없음). 확인 질문은 호출하는 쪽(CLI)이 받는다.
     기록에 있고 격리 폴더 안에 있는 일반 파일만 지운다. 반환: (지운 파일 수, 바이트, 건너뜀 [(id, 이유)])."""
@@ -781,21 +997,27 @@ def purge(batches, home=HOME, log_dir=log.LOG_DIR):
     for g in batches:
         for e in g["entries"]:
             dst = Path(e["dst"])
+            card = e["source"] == "card"
             root = roots["tidy"] if e["source"] == "tidy" else Path(e.get("trash") or roots["cleanup"]).resolve()
             try:
                 if root not in roots.values() or root not in dst.resolve().parents:
                     raise ValueError("격리 폴더 밖 — 지우지 않음")
-                if dst.is_symlink() or (dst.exists() and not dst.is_file()):
+                if dst.is_symlink() or (dst.exists() and not dst.is_file() and not (card and dst.is_dir())):
                     raise ValueError("일반 파일이 아님 — 지우지 않음")
-                if dst.is_file():
+                if card and dst.is_dir():   # 확인 카드가 통째로 격리한 빌드 폴더(.venv·node_modules)
+                    size += _tree_bytes(dst)
+                    shutil.rmtree(dst)
+                    n += 1
+                elif dst.is_file():
                     size += dst.stat().st_size
                     dst.unlink()
                     n += 1
             except (OSError, ValueError) as ex:
                 skipped.append((e["id"], str(ex)))
                 continue
-            _append({"op": "purge", "batch": e["batch"], "id": e["id"], "src": e["src"],
-                     "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, home, e["source"])
+            if not card:
+                _append({"op": "purge", "batch": e["batch"], "id": e["id"], "src": e["src"],
+                         "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, home, e["source"])
             for d in dst.parents:  # 비게 된 배치 폴더만 지운다(격리 루트 자체는 남김)
                 if d.resolve() == root or root not in d.resolve().parents:
                     break
@@ -803,6 +1025,8 @@ def purge(batches, home=HOME, log_dir=log.LOG_DIR):
                     d.rmdir()
                 except OSError:
                     break
+        if g["source"] == "card" and not journal.moves(g["batch"], home):
+            journal.mark_purged(g["batch"], home)
     if n:
         log.append("organize_purge", f"격리 비움 {n}건", {"count": n, "bytes": size,
                    "batches": [g["batch"] for g in batches]}, log_dir=log_dir)
@@ -914,11 +1138,21 @@ def _undo_group(group, home):
     return done, skipped, reconciled
 
 
+@_exclusive
 def undo(batch=None, home=HOME, log_dir=log.LOG_DIR):
     """배치(기본: 가장 최근)를 원래 이름·위치로 되돌린다. 이동·격리 모두, 예전 organize·tidy 배치도.
     반환: (batch, 복원 목록, 건너뜀)."""
     _cleanup_aborted_intents(home)
     todo = pending(home)
+    target = batch or (last_batch(home, todo) or (None,))[0]
+    if target and any(b == target for b, _, _ in journal.live(home)):   # 확인 카드로 옮긴 배치
+        ms = {m["src"]: m for m in journal.moves(target, home)}
+        _, _, skipped = journal.undo(target, home)
+        left = {m["src"] for m in journal.moves(target, home)}
+        done = [{"op": "quarantine", "source": "card", "batch": target, **m} for s, m in ms.items() if s not in left]
+        if done:
+            log.append("organize", f"되돌림 {len(done)}건", {"batch": target, "count": len(done)}, log_dir=log_dir)
+        return target, done, [(Path(p).name, why) for p, why in skipped if p in left]
     if not todo:
         raise ValueError("되돌릴 항목이 없습니다")
     if batch:
@@ -958,6 +1192,10 @@ def _mb(n):
     return "0KB" if n <= 0 else f"{max(1, round(n / 1024))}KB"
 
 
+def _name(path):
+    return log.printable(Path(path).name)
+
+
 def show(plan, category=None, review=False, action=None, kind=None):
     lines = []
     items = [i for i in plan["items"] if (not category or i["category"] == category) and (not review or i["review"])
@@ -971,19 +1209,19 @@ def show(plan, category=None, review=False, action=None, kind=None):
         for i in group:
             flag = "검토" if i["review"] else ("확정" if i["edited"] else f"{i['confidence']:.2f}")
             tags = f"  [{', '.join(i['tags'])}]" if i.get("tags") else ""
-            lines.append(f"[{i['id']}] {flag:>4}  {Path(i['path']).name}{tags}\n"
-                         f"              → {Path(i['dest']).name}   ({'; '.join(i['reasons'])})")
+            lines.append(f"[{i['id']}] {flag:>4}  {_name(i['path'])}{tags}\n"
+                         f"              → {_name(i['dest'])}   ({log.printable('; '.join(i['reasons']))})")
     quarantine = [i for i in items if i.get("action") == "quarantine"]
     if quarantine:
         lines.append(f"\n## 치울 후보 ({len(quarantine)}, {_mb(sum(i['size'] for i in quarantine))})")
         for i in quarantine:
             flag = "검토" if i["review"] else KIND_LABELS.get(i["kind"], i["kind"])
-            lines.append(f"[{i['id']}] {flag:>5}  {Path(i['path']).name}   ({i['reasons'][0]})")
+            lines.append(f"[{i['id']}] {flag:>5}  {_name(i['path'])}   ({log.printable(i['reasons'][0])})")
     kept = [i for i in items if i.get("action") == "keep"]
     if kept:
         lines.append(f"\n## 보관 ({len(kept)})")
         for i in kept:
-            lines.append(f"[{i['id']}]  {Path(i['path']).name}   ({i['reasons'][0]})")
+            lines.append(f"[{i['id']}]  {_name(i['path'])}   ({log.printable(i['reasons'][0])})")
     all_items = plan["items"]
     n_move = sum(i.get("action", "move") == "move" and not i["review"] for i in all_items)  # 검토 필요는 따로 센다
     q = [i for i in all_items if i.get("action") == "quarantine" and not i["review"]]
@@ -1086,7 +1324,7 @@ def main(argv=None):
             batch, done, skipped = apply(args.ids, args.category, args.kind)
             for i in done:
                 verb = "격리" if i.get("action") == "quarantine" else "→"
-                print(f"{Path(i['path']).name} {verb} {display_path(i['dest'])}")
+                print(f"{_name(i['path'])} {verb} {display_path(i['dest'])}")
             if done:
                 print(f"정리 {len(done)}건 (batch {batch}) — 되돌리기: ro organize undo {batch}")
             for cid, why in skipped:
@@ -1136,7 +1374,7 @@ def trash_cli(older=f"{TRASH_DAYS}d", empty=False, home=HOME, log_dir=log.LOG_DI
         return
     for g in batches:
         tag = "  ← 비울 수 있음" if g["age_days"] >= days else ""
-        src = " (예전 tidy)" if g["source"] == "tidy" else ""
+        src = {"tidy": " (예전 tidy)", "card": " (확인 카드)"}.get(g["source"], "")
         print(f"{g['batch']}{src}  {g['age_days']:.0f}일 전 · {g['present']}개 · {_mb(g['bytes'])}{tag}")
     print(f"합계 {sum(g['present'] for g in batches)}개 · {_mb(sum(g['bytes'] for g in batches))} "
           "(되돌리기: ro organize undo BATCH)")

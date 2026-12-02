@@ -57,6 +57,27 @@ def read(home=config.HOME):
     return out
 
 
+_ACTIVE = set()          # 이 프로세스가 지금 돌리는 배치
+RUNNING_MAX = 10 * 60    # 이보다 오래된 미완 배치는 끊긴 것으로 본다(번호가 재사용된 프로세스에 속지 않게)
+
+
+def _running(batch, info, own=True):
+    """지금 옮기는 중인 배치인가. 다른 프로세스가 되돌리거나 건드리면 안 된다.
+    own=False면 이 프로세스의 것은 세지 않는다(시작 때의 복구: 그때 도는 배치는 없다)."""
+    pid = info.get("pid")
+    if info["committed"] or info["undone"] or not isinstance(pid, int) or time.time() - float(info.get("ts") or 0) > RUNNING_MAX:
+        return False
+    if pid == os.getpid():
+        return own and batch in _ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
 def _inside(path, roots):
     p = os.path.realpath(path)
     return any(p == r or p.startswith(r + os.sep) for r in roots)
@@ -84,10 +105,12 @@ class Batch:
 
     def __enter__(self):
         _write(self.home, {"batch": self.id, "op": "begin", "kind": self.kind, "roots": self.roots,
-                           "meta": self.meta, "ts": time.time()})
+                           "meta": self.meta, "pid": os.getpid(), "ts": time.time()})
+        _ACTIVE.add(self.id)
         return self
 
     def __exit__(self, exc_type, exc, tb):
+        _ACTIVE.discard(self.id)
         if exc_type is None:
             _write(self.home, {"batch": self.id, "op": "commit", "ts": time.time()})
             if self.learn:
@@ -176,8 +199,9 @@ def _replace_dir(src, dst):
     os.rename(src, dst)
 
 
-def _ops(entries, batch):
-    """실제로 된 연산 목록(순서대로): 완료(done) 기록이 있거나, 의도만 있지만 파일 상태로 보아 된 것."""
+def _ops(entries, batch, tidy=False):
+    """실제로 된 연산 목록(순서대로): 완료(done) 기록이 있거나, 의도만 있지만 파일 상태로 보아 된 것.
+    tidy면 옮기기 전에 멈춘 자리 표시 파일도 치운다 — 되돌릴 때만. 보기만 할 때는 아무것도 지우지 않는다."""
     states = {}
     for e in entries:
         if e.get("batch") != batch or "seq" not in e:
@@ -190,7 +214,7 @@ def _ops(entries, batch):
     for _, (e, done) in sorted(states.items()):
         if done or _happened(e):
             out.append(e)
-        elif e["op"] == "move":
+        elif tidy and e["op"] == "move":
             _drop_placeholder(e)
     return out
 
@@ -215,36 +239,73 @@ def _drop_placeholder(e):
         pass
 
 
-def batches(home=config.HOME):
-    """{batch: {"kind", "committed", "undone", "ts"}} 시간 순."""
+def batches(home=config.HOME, entries=None):
+    """{batch: {"kind", "committed", "undone", "ts", "pid"}} 시간 순."""
     out = {}
-    for e in read(home):
+    for e in read(home) if entries is None else entries:
         b = e.get("batch")
         if e["op"] == "begin":
             out[b] = {"kind": e.get("kind"), "committed": False, "undone": False, "ts": e.get("ts"),
-                      "meta": e.get("meta", {})}
+                      "meta": e.get("meta", {}), "pid": e.get("pid")}
         elif b in out and e["op"] == "commit":
             out[b]["committed"] = True
         elif b in out and e["op"] == "undone":
             out[b]["undone"] = True
+        elif b in out and e["op"] == "purged":   # 사용자가 터미널에서 비운 격리 배치: 더는 되돌릴 수 없다
+            out[b]["purged"] = out[b]["undone"] = True
     return out
 
 
-def undo(batch=None, home=config.HOME):
+def _is_it(e):
+    """옮긴 것이 옮긴 자리에 그대로 있는가(원래 자리에 다른 것이 생겼어도 격리본은 남아 있다)."""
+    try:
+        st = os.lstat(e["dst"])
+    except OSError:
+        return False
+    return "ino" not in e or (str(st.st_dev), str(st.st_ino)) == (str(e["dev"]), str(e["ino"]))
+
+
+def moves(batch, home=config.HOME, entries=None):
+    """이 배치에서 아직 옮겨진 채인 파일·폴더 [{id, src, dst}]. 보기만 한다."""
+    return [{"id": str(e["seq"]), "src": e["src"], "dst": e["dst"]} for e in _ops(read(home) if entries is None else entries, batch)
+            if e["op"] == "move" and _is_it(e)]
+
+
+def live(home=config.HOME):
+    """되돌릴 것이 남은 배치 [(id, 정보, 옮긴 것)], 오래된 것부터. 카드가 닫히거나 ro를 다시 켜도 여기서 되돌릴 수 있다."""
+    entries, by = read(home), {}
+    for e in entries:   # 한 번 읽어 배치별로 나눈다(펫이 2초마다 묻는다)
+        by.setdefault(e.get("batch"), []).append(e)
+    out = []
+    for b, v in batches(home, entries).items():
+        if not v["undone"] and not _running(b, v) and (m := moves(b, home, by.get(b, []))):
+            out.append((b, v, m))
+    return out
+
+
+def mark_purged(batch, home=config.HOME):
+    _write(home, {"batch": batch, "op": "purged", "ts": time.time()})
+
+
+def undo(batch=None, home=config.HOME, _force=False):
     """배치(기본: 되돌리지 않은 가장 최근 배치)를 역순으로 되돌린다. 반환: (batch, 되돌린 수, 건너뜀 목록)."""
     all_b = batches(home)
     if batch is None:
-        live = [b for b, v in all_b.items() if not v["undone"]]
-        if not live:
+        open_ = [b for b, v in all_b.items() if not v["undone"]]
+        if not open_:
             raise JournalError("되돌릴 배치가 없습니다")
-        batch = live[-1]
+        batch = open_[-1]
     elif batch not in all_b or all_b[batch]["undone"]:
         raise JournalError(f"되돌릴 수 없는 배치: {batch}")
-    restored, skipped = 0, []
-    for e in reversed(_ops(read(home), batch)):
+    if _running(batch, all_b[batch]) and not _force:
+        raise JournalError("지금 옮기는 중인 정리가 끝난 뒤 다시 되돌려 주세요")
+    restored, skipped, stuck = 0, [], False
+    for e in reversed(_ops(read(home), batch, tidy=True)):
         try:
             if e["op"] == "move":
                 dst, src = Path(e["dst"]), Path(e["src"])
+                if not os.path.lexists(dst) and os.path.lexists(src):
+                    continue   # 지난번 되돌리기에서 이미 제자리로 갔다
                 st = dst.lstat()
                 if "ino" in e and (str(st.st_dev), str(st.st_ino)) != (str(e["dev"]), str(e["ino"])):
                     raise JournalError("옮긴 뒤 다른 것으로 바뀜")
@@ -252,16 +313,22 @@ def undo(batch=None, home=config.HOME):
                     raise JournalError("원래 자리에 다른 것이 생김")
                 os.rename(dst, src)
             elif e["op"] == "mkdir":
-                Path(e["path"]).rmdir()   # 비어 있지 않으면 OSError → 건너뜀
+                if os.path.lexists(e["path"]):
+                    Path(e["path"]).rmdir()   # 비어 있지 않으면 OSError → 건너뜀
             elif e["op"] == "rmdir":
                 Path(e["path"]).mkdir(mode=0o700)
             restored += 1
         except (OSError, JournalError) as ex:
             skipped.append((e.get("src") or e.get("path"), str(ex)))
-    _write(home, {"batch": batch, "op": "undone", "restored": restored, "skipped": len(skipped), "ts": time.time()})
+            # 원래 자리가 잠깐 막혀 못 돌린 것이면 배치를 닫지 않는다: 자리를 비운 뒤 다시 되돌릴 수 있어야 한다
+            stuck |= e["op"] == "move" and os.path.lexists(e["dst"]) and "다른 것으로 바뀜" not in str(ex)
+    _write(home, {"batch": batch, "op": "undo_partial" if stuck else "undone", "restored": restored,
+                  "skipped": len(skipped), "ts": time.time()})
     return batch, restored, skipped
 
 
 def recover(home=config.HOME):
     """commit도 undone도 없는 배치(중단·크래시)를 찾아 되돌린다. 반환: [(batch, 되돌린 수, 건너뜀)]."""
-    return [undo(b, home) for b, v in batches(home).items() if not v["committed"] and not v["undone"]]
+    done = [undo(b, home, _force=True) for b, v in batches(home).items()
+            if not v["committed"] and not v["undone"] and not _running(b, v, own=False)]
+    return [r for r in done if r[1] or not r[2]]   # 이번에 하나도 못 돌린 배치는 '되돌렸다'고 알리지 않는다

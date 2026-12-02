@@ -184,9 +184,10 @@ def reserve(dst):
     """목적지에 빈 자리 표시 파일을 배타적으로 만든다. 이미 있으면 FileExistsError(대소문자만 다른 이름 포함)."""
     dst = Path(dst)
     try:
-        for e in os.scandir(dst.parent):
-            if e.name != dst.name and name_key(e.name) == name_key(dst.name):
-                raise FileExistsError(errno.EEXIST, "대소문자·정규화만 다른 같은 이름이 있음", str(dst))
+        with os.scandir(dst.parent) as entries:   # 같은 이름을 찾아 중간에 나가도 디렉터리 핸들을 닫는다
+            for e in entries:
+                if e.name != dst.name and name_key(e.name) == name_key(dst.name):
+                    raise FileExistsError(errno.EEXIST, "대소문자·정규화만 다른 같은 이름이 있음", str(dst))
     except FileNotFoundError:
         pass
     os.close(os.open(dst, EDGE_EXCLUSIVE, 0o600))

@@ -31,7 +31,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import activity, config, designmetrics, engines, findeval, findui, fsutil, handoff, harden, log, mapper, organize, recall, records
+from . import activity, clipboard, config, designmetrics, engines, findeval, findui, fsutil, handoff, harden, log, mapper, moment, organize, recall, records
 from . import license as license_mod
 from . import licensenet
 
@@ -110,10 +110,12 @@ ACTION_DESCS = {
 RECORDING_WINDOW_SEC = 8.0
 RESOLVED_WINDOW_SEC = 10.0
 AUDIT_TTL_SEC = 30.0  # 로그·학습 파일이 그대로여도 권한·비밀값 감사는 이 주기로 다시 돈다
+IO_TTL_SEC = 15.0     # 정리 요약·폴더 지도·최근 파일: 서명(루트·plan·journal mtime)이 그대로면 이 주기 안에서는 다시 훑지 않는다
+TIDY_IDLE_SEC = 30.0  # 입력하다 이만큼 멈추면 '작업이 멈춘 틈'으로 보고 정리 때를 하루 한 번 점검한다
 # ro 색(본문 Style)과 상태창 색(Settings)은 따로 고른다. 기본은 둘 다 시스템
 PREF_CHOICES = {"material": ("clay", "glass"), "color": ("auto", "light", "dark", "orange"),
                 "panel": ("auto", "light", "dark"), "size": ("small", "medium", "big"),
-                "focus": (True, False), "lang": ("en", "ko")}
+                "focus": (True, False), "lang": ("en", "ko"), "companion": (True, False)}
 # 화면 언어. 기본은 영어. "source"는 번역하지 않은 원문(테스트가 원문 문구를 본다)이라 설정으로는 고를 수 없다
 LANGS = ("en", "ko", "source")
 
@@ -123,7 +125,13 @@ def default_lang():
     return lang if lang in LANGS else "en"
 # 에디션: "mini"(V1, 꾸미기 전용: 펫·재질·색·표정·모션만, 파일 기능 없음) / "pro"(V2, 기능 포함)
 EDITIONS = ("mini", "pro")
-MINI_API = ("/api/prefs", "/api/action", "/api/license")  # mini 에디션에서 열어 두는 POST 경로
+MINI_API = (
+    "/api/prefs", "/api/action", "/api/license", "/api/memory", "/api/clipboard",
+    "/api/find", "/api/find/open", "/api/find/recent_open", "/api/find/copy",
+    "/api/find/pick", "/api/find/signals", "/api/capture", "/api/capture_undo", "/api/focus", "/api/companion",
+    "/api/organize/auto", "/api/organize/scan", "/api/organize/apply_confident",
+    "/api/organize/undo_direct", "/api/organize/purge_holding",
+)  # 무료(mini) 에디션 개방 경로(꾸미기·첫 실행 동의·UX v3 찾기·메모·정리·클립보드·집중 모드)
 RESTART_EXIT = 75  # 호스트가 이 코드로 끝나면 다시 연다
 
 
@@ -218,7 +226,7 @@ def icon_16px_grid():
 class PetRuntime:
     """펫의 실시간 상태(집중·풀어냄·쓰기 승인 대기)와 ~/.ro 상태를 결합한다."""
 
-    def __init__(self, home=config.HOME, log_dir=log.LOG_DIR, map_path="~/.ro/map.json", edition=None):
+    def __init__(self, home=config.HOME, log_dir=log.LOG_DIR, map_path="~/.ro/map.json", edition=None, recover=True):
         self.edition = edition if edition in EDITIONS else default_edition()
         self.home = home
         self.log_dir = log_dir
@@ -230,6 +238,8 @@ class PetRuntime:
         self.write_pending = None
         self._last_event_count = None
         self._disk_cache = None
+        self._io_cache = {}             # 키 → (서명, monotonic, 값). 폴링마다 디렉터리를 훑지 않게
+        self._tidy_checked_day = None   # 정리 때 점검은 하루 한 번(유휴 전환 때)
         self.organize_root = organize.ROOT
         self.organize_dest = organize.DEST_ROOT
         self.current_action = None
@@ -238,10 +248,15 @@ class PetRuntime:
         self._focus_base = 0
         self.finder = findui.FindSession(self.home)  # 파일 찾기: 결과 경로는 서버만 쥐고 화면에는 번호만 준다
         self.focus_on = bool(self.prefs().get("focus"))  # 재시작해도 집중 모드를 이어 간다
-        # ro pro: 펫 호스트와 표준입출력 JSON-Lines로 센서·토스트를 주고받는다. mini는 만들지도 않는다
-        self.tact = None
+        # 때 찾기 엔진(docs/PIVOT-FREE.md): 펫 호스트와 표준입출력 JSON-Lines로 센서·토스트를 주고받는다. 에디션과 상관없이 돈다.
+        # mini는 첫 실행 동의(moment) 뒤에만 센서를 받아들인다. pro 기능 감시(ProWatch)는 pro에서만 만든다
+        from . import tact
+        self.tact = tact.TactGate(self.home, self.log_dir)
         self.hint = None             # 1단계: 상태 줄에만 보이는 사실 한 줄
         self.ax_trusted = None       # 호스트 ready 이벤트로 받는 Accessibility 권한 여부(True/False/None)
+        self.music_playing = False   # 음악 재생 상태(메모리에만 유지, 트랙 정보 미수신)
+        self.secure_input = False    # 보안 입력 상태(메모리에만 유지)
+        self.clipboard_access = "default"  # macOS 페이스트보드 권한 상태(메모리에만 유지)
         self._nudges = {}            # 띄운 토스트 id → 트리거·데이터
         self.nudge_handlers = {}     # 트리거 → 수락 시 할 일(M3 시나리오가 등록)
         self._host_in = None
@@ -250,21 +265,59 @@ class PetRuntime:
         self.restart_requested = False  # 라이선스로 에디션이 바뀌면 호스트가 끝난 뒤 같은 프로세스로 다시 연다
         self.force_restart = False      # 자동으로 받은 키로 mini→pro가 되면 묻지 않고 다시 연다(licensenet)
         self.on_force_restart = None    # launch가 호스트를 끝내는 함수를 걸어 둔다
+        self.nudge_handlers["tidy_ready"] = self._open_tidy_scene
+        from . import companion
+        self.companion = companion.Companion(self.home)   # 하루 동행(docs/COMPANION-DESIGN.md): 말풍선 한 줄. 센서는 동의 뒤에만 들어온다
         if self.edition == "pro":
-            from . import prowatch, tact
-            self.tact = tact.TactGate(self.home, self.log_dir)
-            self.pro = prowatch.ProWatch(self)
+            from . import prowatch
+            self.pro = prowatch.ProWatch(self, recover=recover)
+
+    def _open_tidy_scene(self, _data=None, _promote=False):
+        """정리 때 알림을 수락하면 정리 화면을 연다. 파일은 건드리지 않는다(실행은 화면에서 다시 승인)."""
+        return self.send_host({"cmd": "open_scene", "scene": "tidy"})
+
+    def _cached(self, key, sig, fn):
+        """서명이 같고 IO_TTL_SEC 안이면 지난 값을 돌려준다. 서명이 바뀌면 곧바로 다시 계산한다."""
+        mono = time.monotonic()
+        hit = self._io_cache.get(key)
+        if hit and hit[0] == sig and mono - hit[1] < IO_TTL_SEC:
+            return hit[2]
+        val = fn()
+        self._io_cache[key] = (sig, mono, val)
+        return val
+
+    @staticmethod
+    def _stat_sig(*paths):
+        out = []
+        for p in paths:
+            try:
+                st = Path(p).expanduser().stat()
+                out.append((st.st_mtime_ns, st.st_size))
+            except OSError:
+                out.append(None)
+        return tuple(out)
+
+    def _organize_sig(self):
+        h = Path(self.home).expanduser()
+        return (str(self.organize_root),) + self._stat_sig(
+            self.organize_root, h / "cleanup" / "plan.json", h / "organize" / "plan.json",
+            *organize._journals(self.home).values(), *organize._trash_roots(self.home).values())
+
+    def recent_files(self):
+        """0글자 화면의 최근 파일 3개(캐시). 허용 폴더 맨 위 mtime이 바뀌면 바로 다시 본다."""
+        roots = findui._allowed(self.home)
+        return self._cached("recent", (tuple(map(str, roots)),) + self._stat_sig(*roots),
+                            lambda: self.finder.recent_files(limit=3))
 
     # ---- ro pro 호스트 파이프 ----
     SENSOR_TYPES = ("front", "idle", "capture", "fullscreen", "user_io", "ax")
 
     def attach_host(self, stdin):
-        if self.edition == "pro":
-            self._host_in = stdin
+        self._host_in = stdin
 
     def send_host(self, msg):
         """호스트로 한 줄. 파이프가 없거나 끊겼으면 False(펫이 멈추지 않게 조용히)."""
-        if self.edition != "pro" or self._host_in is None:
+        if self._host_in is None:
             return False
         with self._host_lock:
             try:
@@ -276,9 +329,8 @@ class PetRuntime:
                 return False
 
     def on_host_line(self, line):
-        """호스트가 보낸 한 줄을 처리한다. JSON이 아니거나 모르는 줄은 버린다. 반환: 처리했는지."""
-        if self.edition != "pro":
-            return False
+        """호스트가 보낸 한 줄을 처리한다. JSON이 아니거나 모르는 줄은 버린다. 반환: 처리했는지.
+        mini는 동의(학습 또는 먼저 알림) 전이면 센서를 받지 않고, 클립보드는 별도 스위치 동의를 따른다."""
         try:
             ev = json.loads(line)
         except ValueError:
@@ -286,24 +338,56 @@ class PetRuntime:
         if not isinstance(ev, dict):
             return False
         kind = ev.get("type")
+        if kind == "clipboard_access":
+            if not clipboard.enabled(self.home):
+                return False
+            state = ev.get("state")
+            if state in clipboard.ACCESS_STATES:
+                self.clipboard_access = state
+                return True
+            return False
+        if kind == "clipboard":
+            if not clipboard.enabled(self.home):
+                return False
+            res = clipboard.push(
+                str(ev.get("text") or ""),
+                types=ev.get("types") if isinstance(ev.get("types"), list) else (),
+                app=str(ev.get("app") or ""),
+                bundle=str(ev.get("bundle") or ""),
+                secure_input=bool(ev.get("secure") or self.secure_input),
+                home=self.home,
+            )
+            return bool(res.get("ok") or res.get("skipped"))
+        if self.pro is None and not moment.listening(self.home):
+            return False
         if kind == "ready":
             if isinstance(ev.get("ax"), bool):
                 self.ax_trusted = ev["ax"]
             return True
-        if kind == "arrival" and isinstance(ev.get("path"), str):
+        if kind == "music":
+            self.music_playing = bool(ev.get("playing"))
+            return True
+        if kind == "secure":
+            self.secure_input = bool(ev.get("active"))
+            return True
+        if kind == "arrival" and isinstance(ev.get("path"), str) and self.pro:   # 유입 묶음은 ProWatch만 쓴다
             if not (self.tact.front and self.tact.front.get("private")):
                 self.tact.on_arrival(ev["path"], now=ev.get("t"))
                 return True
             return False
         if kind in self.SENSOR_TYPES:
             activity.push(ev)
+            if kind == "idle":
+                self.companion.on_idle(ev.get("seconds", 0), now=ev.get("t"))
+            if kind == "idle":
+                self._maybe_tidy_moment(ev)
             if self.tact.on_sensor(ev) and kind == "front" and ev.get("app"):   # 비밀 앱은 위에서 이미 버렸다
                 from . import profile
                 at = ev.get("t") or time.time()
                 profile.observe_quiet("app_band", profile.band(at), str(ev["app"]), home=self.home, now=at)
                 if self.pro:
                     self.pro.on_front(str(ev["app"]), now=at)
-            elif kind == "ax" and self.tact.front and not self.tact.front.get("private"):
+            elif kind == "ax" and self.pro and self.tact.front and not self.tact.front.get("private"):
                 self.pro.on_ax(ev, self.tact.front.get("app"), now=ev.get("t"))
             return True
         if kind == "toast_result" and ev.get("trigger") and ev.get("action") in ("accepted", "off", "ignored", "promote"):
@@ -326,6 +410,25 @@ class PetRuntime:
             return True
         return False
 
+    def _maybe_tidy_moment(self, ev):
+        """입력 중(< TIDY_IDLE_SEC)에서 멈춤(>= TIDY_IDLE_SEC)으로 바뀐 순간에만, 하루 한 번 정리 때를 점검한다."""
+        prev = self.tact.hid_idle[0] if self.tact and self.tact.hid_idle else None
+        try:
+            secs = float(ev.get("seconds", 0))
+        except (TypeError, ValueError):
+            return
+        if prev is None or prev >= TIDY_IDLE_SEC or secs < TIDY_IDLE_SEC:
+            return
+        at = ev.get("t") or time.time()
+        day = time.strftime("%Y-%m-%d", time.localtime(at))
+        if self._tidy_checked_day == day:
+            return
+        self._tidy_checked_day = day
+        try:
+            self.check_tidy_moment(now=at)
+        except (OSError, ValueError):
+            pass
+
     # 질문·재촉 문구는 내보내지 않는다(디자인 원칙 4, 2026-11-16)
     NUDGE_BANNED = re.compile(r"[?？]|까요|할래요|드릴게요|해 보세요|아직 안|하셨나요|\b(?:want|should|shall|did you)\b", re.I)
     NUDGE_MAX = 80
@@ -334,7 +437,7 @@ class PetRuntime:
     def nudge(self, trigger, fact, verb, data=None, folder=None, now=None):
         """먼저 다가가기 한 번. fact는 사실 한 줄, verb는 '격리'처럼 동사·대상 버튼 글자.
         반환: (결정, 토스트 id). 2단계면 토스트, 1단계면 상태 줄 힌트, 그 밖에는 아무것도 하지 않는다."""
-        if self.edition != "pro" or self.tact is None:
+        if self.tact is None:
             return "quiet", None
         for text in (fact, verb):
             if not text or "\n" in text or len(text) > self.NUDGE_MAX or self.NUDGE_BANNED.search(text):
@@ -344,7 +447,7 @@ class PetRuntime:
         decision, why = self.tact.decide(trigger, folder, now)
         if decision == tact.LEVEL2:
             nid = secrets.token_hex(6)
-            ko = self.prefs().get("lang", "ko") == "ko"
+            ko = (self.prefs().get("lang") or default_lang()) == "ko"
             with self._lock:
                 self._nudges[nid] = {"trigger": trigger, "data": data}
             if self.send_host({"cmd": "toast", "id": nid, "trigger": trigger, "text": fact, "verb": verb,
@@ -379,7 +482,8 @@ class PetRuntime:
             licensenet.auto(data["on"], self.home)
         activated = False
         if act == "check":   # 결제 뒤 돌아왔을 때: 발급 서버에서 키를 받아 이 Mac에서 서명을 다시 검사한 뒤 저장한다
-            if licensenet.active(self.home):
+            # 사용자가 직접 누른 확인은 자동 받기를 꺼도 된다. 여기서 결제를 시작한 적 없는 Mac은 연락하지 않는다
+            if license_mod.this_mac(self.home) and licensenet._issuer() and (data.get("manual") is True or licensenet.active(self.home)):
                 activated = licensenet.sync(self.home)
         st = license_mod.status(self.home)
         now_edition = "pro" if st["state"] == "valid" else "mini"
@@ -389,12 +493,12 @@ class PetRuntime:
         if restart:
             self.restart_requested = True
         return {"ok": True, **st, "edition": self.edition, "restart": restart, "activated": activated,
-                "pending": licensenet.pending(self.home),
+                "pending": licensenet.pending(self.home), "bought": license_mod.this_mac(self.home) is not None,
                 "auto": licensenet.auto(home=self.home), "autoReady": bool(licensenet._issuer())}
 
     def license_tick(self, now=None, fetch=None):
         """자동 받기 한 번: 연락할 때가 아니면 아무것도 안 한다. 새 키로 mini→pro가 되면 스스로 다시 연다."""
-        if not licensenet.due(self.home, now, self.edition):
+        if not licensenet.due(self.home, now):
             return False
         got = licensenet.sync(self.home, now, **({"fetch": fetch} if fetch else {}))
         if (got and self.edition == "mini" and os.environ.get("RO_EDITION_SOURCE") == "license"
@@ -406,20 +510,44 @@ class PetRuntime:
         return got
 
     # ---- ro가 배운 것(원칙 6): 보고·고정·끄고·지운다. 동의는 학습과 먼저 알림을 따로 받는다 ----
-    LEARNED_OPS = ("list", "consent", "nudges", "type_on", "pin", "unpin", "off", "on", "forget", "wipe")
+    LEARNED_OPS = ("list", "first_run", "consent", "nudges", "type_on", "pin", "unpin", "off", "on", "forget", "wipe")
+
+    def sync_sensor_host(self):
+        """동의 상태에 맞춰 네이티브 호스트 센서를 켜거나 멈춘다."""
+        return self.send_host({"cmd": "sensor", "on": bool(self.pro is not None or moment.listening(self.home))})
+
+    def sync_clipboard_host(self, probe=False):
+        """클립보드 스위치 상태에 맞춰 네이티브 호스트 페이스트보드 감시를 켜거나 멈춘다.
+        probe=True는 사용자가 스위치를 직접 켰을 때만: 호스트가 권한 상태 확인용으로 한 번 읽어도 된다."""
+        return self.send_host({"cmd": "clipboard", "on": clipboard.enabled(self.home), "probe": bool(probe)})
+
+    def clipboard_api(self, data):
+        return clipboard.api(
+            data,
+            home=self.home,
+            log_dir=self.log_dir,
+            access=self.clipboard_access,
+            on_toggle=lambda on: self.sync_clipboard_host(probe=on),
+        )
 
     def learned_api(self, data):
         from . import profile
         op = data.get("op", "list")
-        if self.edition != "pro" or op not in self.LEARNED_OPS:
+        if op not in self.LEARNED_OPS:
             return {"ok": False, "error": "알 수 없는 요청이에요."}
-        if op in ("consent", "nudges"):
+        if op == "first_run":   # 첫 실행 때 한 번 묻는 동의(원칙 6). 학습과 먼저 알림을 함께 정한다
+            if not isinstance(data.get("on"), bool):
+                return {"ok": False, "error": "on은 true/false여야 해요."}
+            moment.answer(data["on"], self.home, self.log_dir)
+            self.sync_sensor_host()
+        elif op in ("consent", "nudges"):
             if not isinstance(data.get("on"), bool):
                 return {"ok": False, "error": "on은 true/false여야 해요."}
             if op == "consent":
                 profile.set_consent(self.home, data["on"])
             else:
                 config.update(self.home, pro_nudges=data["on"])
+            self.sync_sensor_host()
         elif op == "type_on":
             off = [t for t in (config.load(self.home).get("nudges_off") or []) if t != data.get("trigger")]
             config.update(self.home, nudges_off=off)
@@ -445,7 +573,8 @@ class PetRuntime:
                    "off": round(sum(c["끄기"] for c in counts.values()) / shown, 2) if shown else None,
                    "overall": verdict.pop("원칙4 전체"),
                    "demoted": sorted(t for t, v in verdict.items() if v == "1단계로 강등")}
-        return {"ok": True, "metrics": metrics, "learning": cfg.get(profile.CONSENT) is True, "nudges": cfg.get("pro_nudges") is True,
+        return {"ok": True, "metrics": metrics, "moment": moment.state(self.home),
+                "learning": cfg.get(profile.CONSENT) is True, "nudges": cfg.get("pro_nudges") is True,
                 "nudges_off": list(cfg.get("nudges_off") or []), "items": profile.learned(self.home)}
 
     def trigger_action(self, action, duration=4.0):
@@ -489,6 +618,25 @@ class PetRuntime:
             return {"ok": False, "error": "That setting cannot be saved."}
         config.update(self.home, pet={**self.prefs(), **clean})
         return {"ok": True, "prefs": self.prefs()}
+
+    def companion_ctx(self):
+        front = self.tact.front if self.tact else None
+        return {"quiet": self.prefs().get("companion") is False, "focus": self.focus_on,
+                "fullscreen": bool(front and front.get("fullscreen")), "capture": bool(self.tact and self.tact.capture),
+                "secure": self.secure_input, "lang": self.prefs().get("lang") or default_lang()}
+
+    def companion_tick(self, now=None):
+        """낼 때가 되면 말풍선 한 줄을 호스트로 보낸다. 호스트가 없으면(브라우저 모드) 화면 상태로만 남는다."""
+        ctx = self.companion_ctx()
+        line = self.companion.tick(now=now, ctx=ctx, lang="ko" if ctx["lang"] == "ko" else "en")
+        if line:
+            self.send_host({"cmd": "say", "id": line["id"], "text": line["text"], "ms": line["ms"]})
+        return line
+
+    def companion_api(self, data):
+        """말풍선 반응(수락·무시·접기). 모르는 줄·값은 거절한다."""
+        ok = self.companion.respond(str(data.get("id") or ""), data.get("outcome"))
+        return {"ok": ok} if ok else {"ok": False, "error": "Unknown reaction."}
 
     def set_focus(self, on):
         today = time.strftime("%Y-%m-%d")
@@ -549,24 +697,76 @@ class PetRuntime:
         return {"ok": False, "approved": False, "output": "지원하지 않는 쓰기 요청이라 실행하지 않았어요."}
 
     # ---------- 파일 정리(organize): scan은 바로, 이동·되돌리기는 쓰기 승인 게이트를 거친다 ----------
+    def _holding_due_info(self):
+        due = [g for g in organize.trash_batches(self.home) if g["age_days"] >= organize.TRASH_DAYS]
+        return {
+            "batches": len(due),
+            "files": sum(g.get("present", 0) for g in due),
+            "bytes": sum(g.get("bytes", 0) for g in due),
+        }
+
     def organize_summary(self):
+        """현재 정리안 요약(캐시). 루트·plan.json·journal·보관함 서명이 바뀌면 바로 다시 계산한다."""
+        return self._cached("organize", self._organize_sig(), self._organize_summary_now)
+
+    def _organize_summary_now(self):
         """현재 정리안의 카테고리별 건수(검토 필요 제외)와 되돌릴 수 있는 마지막 배치. 정리안이 없으면 None."""
+        moves = organize.pending(self.home, sources=("cleanup", "organize"))  # tidy 기록은 펫 되돌리기에 넣지 않는다
+        last = organize.last_batch(self.home, moves)   # 확인 카드(저널) 배치까지 본다: 카드가 닫혀도 되돌릴 수 있게
+        undo = {"batch": last[0], "count": last[1], "when": _batch_when(last[0])} if last else None
         try:
             plan = organize.load_plan(self.home)
         except ValueError:
-            return None
-        moves = organize.pending(self.home, sources=("cleanup", "organize"))  # tidy 기록은 펫 되돌리기에 넣지 않는다
+            _, trashed = organize.trash_size(self.home)
+            if not (undo or trashed):
+                return None
+            return {"plan": False, "created": None, "dest_root": findeval.display_path(self.organize_dest), "counts": [],
+                    "quarantine": [], "reclaim": 0, "trashed": trashed, "review": 0, "review_names": [],
+                    "recent_skipped": 0, "total": 0, "undo": undo, "confident_count": 0,
+                    "move_items": [], "quarantine_items": [], "similar_items": [],
+                    "treemap": organize.folder_map(self.organize_root),
+                    "t2": organize.undo_metrics_7d(self.home),
+                    "holding_due": self._holding_due_info()}
         moved = self._moved_keys(moves)  # 이미 옮긴·격리한(되돌리지 않은) 그 파일은 다시 세지 않는다
+        moved |= {(i["id"], i["sha"]) for i in plan["items"] if not Path(i["path"]).is_file()}  # 스캔 뒤 사라진 파일도 뺀다
         ready = Counter(i["category"] for i in plan["items"] if organize.movable(i) and (i["id"], i["sha"]) not in moved)
+        move_items = [
+            {
+                "id": i["id"],
+                "name": Path(i["path"]).name,
+                "to": Path(i["dest"]).name,
+                "category": i["category"],
+            }
+            for i in plan["items"]
+            if organize.movable(i) and (i["id"], i["sha"]) not in moved
+        ]
         # 치울 후보: 검토 필요(재무·계약 중복)는 펫에서 승인할 수 없으니 묶음에서 뺀다
         q_n, q_bytes = Counter(), Counter()
+        quarantine_items = []
         for i in plan["items"]:
             if i.get("action") == "quarantine" and not i["review"] and (i["id"], i["sha"]) not in moved:
                 q_n[i["kind"]] += 1
                 q_bytes[i["kind"]] += i["size"]
+                quarantine_items.append({
+                    "id": i["id"],
+                    "name": Path(i["path"]).name,
+                    "kind": i["kind"],
+                    "kind_label": organize.KIND_LABELS.get(i["kind"], i["kind"]),
+                    "size": i["size"],
+                })
+        similar_items = [
+            {
+                "id": i["id"],
+                "name": Path(i["path"]).name,
+                "keep": Path(i["keep"]).name if i.get("keep") else "",
+                "size": i["size"],
+            }
+            for i in plan["items"]
+            if i.get("action") == "quarantine" and i.get("kind") == "similar_photo" and (i["id"], i["sha"]) not in moved
+        ]
         _, trashed = organize.trash_size(self.home)
-        last = moves[-1]["batch"] if moves else None
-        review = [i for i in plan["items"] if i["review"] and i.get("action", "move") != "keep"]
+        review = [i for i in plan["items"]
+                  if i["review"] and i.get("action", "move") != "keep" and i.get("kind") != "similar_photo"]
         return {
             "created": plan["created"],
             "dest_root": findeval.display_path(plan["dest_root"]),
@@ -578,8 +778,14 @@ class PetRuntime:
             "review_names": [Path(i["path"]).name for i in review[:10]],
             "recent_skipped": plan.get("recent_skipped", 0),
             "total": len(plan["items"]),
-            "undo": {"batch": last, "count": sum(e["batch"] == last for e in moves),
-                     "when": _batch_when(last)} if last else None,
+            "undo": undo,
+            "confident_count": len(move_items) + len(quarantine_items),
+            "move_items": move_items,
+            "quarantine_items": quarantine_items,
+            "similar_items": similar_items,
+            "treemap": organize.folder_map(self.organize_root),
+            "t2": organize.undo_metrics_7d(self.home),
+            "holding_due": self._holding_due_info(),
         }
 
     @staticmethod
@@ -698,10 +904,119 @@ class PetRuntime:
         return {"ok": bool(done), "approved": True, "batch": batch, "output": output, "status": status,
                 "done": len(done), "skipped": skipped_rows}
 
+    def organize_ensure_plan(self):
+        """배경 자동 준비(읽기 전용): 계획이 없을 때만 조용히 스캔해 초안을 마련한다."""
+        summary = self.organize_summary()
+        if summary is not None and summary.get("plan") is not False:
+            return {"ok": True, "organize": summary}
+        return self.organize_scan()
+
+    def check_tidy_moment(self, now=None):
+        """때 찾기 엔진 연동(E1): 확실한 대상이 10개 이상 쌓였고 작업이 멈춘 틈일 때만 하루 최대 1회 알린다."""
+        summary = self.organize_summary()
+        count = int((summary or {}).get("confident_count") or 0)
+        if count < 10:
+            return "quiet", None
+        ko = (self.prefs().get("lang") or default_lang()) == "ko"
+        fact = f"다운로드에 바로 치울 파일 {count}개가 쌓여 있어요" if ko else f"{count} files in Downloads are ready to tidy"
+        verb = "살펴보기" if ko else "Review"
+        return self.nudge("tidy_ready", fact, verb, data={"count": count}, folder=str(self.organize_root), now=now)
+
+    def organize_apply_confident(self, ids=None, approve=False, include_similar=False):
+        """확실한 항목(review=False)만 1클릭으로 치우고 즉시 되돌리기 배치를 돌려준다.
+        비슷한 사진(similar_photo)은 사용자가 직접 체크해 include_similar=True로 보낸 id만 허용한다."""
+        if approve is not True:
+            return {"ok": False, "output": "승인이 필요해요."}
+        if ids is not None and (not isinstance(ids, list) or not ids or not all(isinstance(x, str) and x for x in ids)):
+            return {"ok": False, "output": "치울 파일을 골라 주세요."}
+        try:
+            plan = organize.load_plan(self.home)
+        except ValueError as e:
+            return {"ok": False, "output": str(e)}
+        moved = self._moved_keys(organize.pending(self.home, sources=("cleanup", "organize")))
+        allowed = {
+            i["id"] for i in plan["items"]
+            if (not i["review"] or (include_similar and ids is not None and i.get("kind") == "similar_photo"))
+            and i.get("action", "move") in ("move", "quarantine")
+            and (i["id"], i["sha"]) not in moved
+        }
+        if ids is None:
+            chosen = [i["id"] for i in plan["items"] if i["id"] in allowed and not i["review"]]
+        else:
+            chosen = [cid for cid in dict.fromkeys(ids) if cid in allowed]
+        if not chosen:
+            return {"ok": False, "output": "지금 바로 치울 수 있는 확실한 파일이 없어요."}
+        try:
+            batch, done, skipped = organize.apply(ids=chosen, home=self.home, log_dir=self.log_dir,
+                                                  allow_similar=bool(include_similar and ids is not None))
+        except (OSError, ValueError) as e:
+            return {"ok": False, "output": str(e)}
+        self._io_cache.pop("organize", None)
+        if not done:   # 스캔 뒤 파일이 바뀌어 하나도 못 치웠다: '0개 치웠다'가 아니라 다시 살펴보기를 권한다
+            return {"ok": False, "batch": batch, "done": 0, "skipped": len(skipped),
+                    "output": "스캔한 뒤 파일이 바뀌었어요. 다시 살펴본 다음 치워 주세요.",
+                    "organize": self.organize_summary()}
+        with self._lock:
+            self.resolved_until = time.time() + RESOLVED_WINDOW_SEC
+        return {
+            "ok": bool(done),
+            "batch": batch,
+            "done": len(done),
+            "skipped": len(skipped),
+            "output": f"{len(done)}개 파일을 깔끔하게 치워뒀어요.",
+            "organize": self.organize_summary(),
+        }
+
+    def organize_undo_direct(self, batch=None, approve=False):
+        """방금 치운 배치를 팝업 없이 1클릭으로 원래 자리에 되돌린다."""
+        if approve is not True:
+            return {"ok": False, "output": "승인이 필요해요."}
+        target_batch = str(batch).strip() if isinstance(batch, str) and batch.strip() else None
+        try:
+            b, done, skipped = organize.undo(target_batch, self.home, self.log_dir)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "output": str(e)}
+        if done:
+            with self._lock:
+                self.resolved_until = time.time() + RESOLVED_WINDOW_SEC
+        return {
+            "ok": bool(done),
+            "batch": b,
+            "done": len(done),
+            "skipped": len(skipped),
+            "output": f"{len(done)}개 파일을 원래 자리에 돌려놓았어요.",
+            "organize": self.organize_summary(),
+        }
+
+    HOLD_PURGE_MIN_MS = 2000
+
+    def organize_purge_holding(self, hold_ms=0, approve=False):
+        """7일 지난 임시 보관함 배치를 영구 비운다. 실수 방지를 위해 2초(2000ms) 이상 꾹 누른 요청만 통과시킨다."""
+        if approve is not True:
+            return {"ok": False, "output": "승인이 필요해요."}
+        if isinstance(hold_ms, bool) or not isinstance(hold_ms, (int, float)) or hold_ms < self.HOLD_PURGE_MIN_MS:
+            return {"ok": False, "reason": "hold_short", "output": "실수로 지워지지 않게 2초 동안 꾹 눌러 주세요."}
+        due = [g for g in organize.trash_batches(self.home) if g["age_days"] >= organize.TRASH_DAYS]
+        if not due:
+            return {"ok": False, "reason": "none_due", "output": "아직 일주일이 지난 임시 보관 파일이 없어요."}
+        try:
+            n, size, skipped = organize.purge(due, self.home, self.log_dir)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "output": str(e)}
+        return {
+            "ok": True,
+            "purged": n,
+            "bytes": size,
+            "skipped": len(skipped),
+            "output": f"일주일 넘은 파일 {n}개({organize._mb(size)})를 완전히 비웠어요.",
+            "organize": self.organize_summary(),
+        }
+
     def _disk_signature(self):
-        """로그·학습 파일의 (이름, 크기, mtime, ctime). 바뀌지 않았으면 다시 읽을 필요가 없다."""
-        sig = []
-        for folder, pattern in ((self.log_dir, "*.jsonl"), (self.home, "*.json")):
+        """로그·학습·클립보드 파일의 (이름, 크기, mtime, ctime). 바뀌지 않았으면 다시 읽을 필요가 없다."""
+        sig = list(self._stat_sig(self._index_db()))
+        clip_dir = Path(self.home).expanduser() / "clipboard"
+        for folder, pattern in ((self.log_dir, "*.jsonl"), (self.home, "*.json"), (clip_dir, "*.json")):
             for p in sorted(Path(folder).expanduser().glob(pattern)):
                 try:
                     st = p.stat()
@@ -709,6 +1024,19 @@ class PetRuntime:
                     continue
                 sig.append((str(p), st.st_size, st.st_mtime_ns, st.st_ctime_ns))
         return tuple(sig)
+
+    def _index_db(self):
+        return Path(self.home).expanduser() / "search-index" / "index.db"   # findindex.Index와 같은 자리
+
+    def _index_files(self):
+        try:
+            if self._index_db().is_file():
+                from .findindex import Index
+                with Index(self.home) as idx:
+                    return int(idx.status().get("files", 0))
+        except Exception:
+            pass
+        return 0
 
     def _disk_state(self, day):
         """450ms 폴링마다 전체 로그 파싱·pending.json 쓰기·감사를 반복하지 않도록 파일이 바뀔 때만 다시 계산한다."""
@@ -719,7 +1047,7 @@ class PetRuntime:
             return cached[2]
         today_events = records.live(log.read(day, self.log_dir))
         findings, _ = harden.audit(self.home, fix=False)
-        state = (today_events, findings)
+        state = (today_events, findings, self._index_files())
         self._disk_cache = ((day, self._disk_signature()), mono, state)
         return state
 
@@ -728,45 +1056,12 @@ class PetRuntime:
         now = now or time.time()
         material = self.prefs().get("material", "clay")
         material = material if material in MATERIALS else "clay"
-        if self.edition == "mini":
-            with self._lock:
-                active_action = self.current_action if now < self.action_until else None
-            hour = time.localtime(now).tm_hour
-            band = "Morning" if hour < 12 else ("Afternoon" if hour < 18 else "Evening")
-            mood = "idle"
-            return {
-                "mood": mood,
-                "mood_label": MOOD_LABELS[mood],
-                "mood_caption": MOOD_CAPTIONS[mood],
-                "action": active_action,
-                "action_label": ACTION_LABELS.get(active_action) if active_action else None,
-                "action_desc": ACTION_DESCS.get(active_action) if active_action else None,
-                "material": material,
-                "material_label": MATERIAL_LABELS[material],
-                "status_line": MOOD_CAPTIONS[mood],
-                "layers": layer_widths(),
-                "ambient": {"band": band, "label": band, "focus": False, "held": 0, "attention": False},
-                "offsets": layer_offsets(mood),
-                "health": "ok",
-                "counts": {"today_events": 0, "today_records": 0, "projects": 0, "audit_findings": 0},
-                "project_names": [],
-                "write_pending": None,
-                "organize": None,
-                "audit_findings": [],
-                "recent_logs": [],
-                "timeline": [],
-                "prefs": self.prefs(),
-                "stats": [],
-                "attention_items": [],
-                "colors": {"black": BLACK, "cream": CREAM},
-            }
-
         day = time.strftime("%Y-%m-%d", time.localtime(now))
-        today_events, findings = self._disk_state(day)
+        today_events, findings, index_files = self._disk_state(day)
         user_today = [e for e in today_events if records.is_user_record(e)]  # 펫 시작·스캔·질문은 기록이 아니다
         visible_events = [e for e in today_events if e.get("kind") != "pet_error"]
-        mapdata = mapper.load_map(self.map_path, self.home)
-        projects = (mapdata or {}).get("projects", [])
+        mini = self.edition == "mini"   # mini도 기록·감사·확인할 일은 같이 보이고, pro 전용(지도·타임라인·ProWatch)만 비운다
+        projects = [] if mini else (mapper.load_map(self.map_path, self.home) or {}).get("projects", [])
 
         with self._lock:
             if self._last_event_count is not None and len(user_today) > self._last_event_count:
@@ -794,7 +1089,7 @@ class PetRuntime:
             status_line = f"기록 중... ({last_sum})"
         else:
             mood = "idle"
-            status_line = f"오늘 {len(user_today)}건 기록 · 프로젝트 {len(projects)}개"
+            status_line = MOOD_CAPTIONS[mood] if mini else f"오늘 {len(user_today)}건 기록 · 프로젝트 {len(projects)}개"
 
         assigned = records.assignments(self.home)
 
@@ -815,8 +1110,9 @@ class PetRuntime:
             return out
 
         recent_logs = [row(e) for e in user_today[-RECENT_MAX:]]
-        timeline = [row(e) for e in visible_events[-TIMELINE_MAX:]]
+        timeline = [] if mini else [row(e) for e in visible_events[-TIMELINE_MAX:]]
         stats = Counter(records.kind_label(e.get("kind", "")) for e in visible_events).most_common()
+        recent_files = self.recent_files()
         return {
             "mood": mood,
             "mood_label": MOOD_LABELS[mood],
@@ -829,6 +1125,14 @@ class PetRuntime:
             "status_line": log.redact(hint["text"] if hint else status_line),
             "hint": {"trigger": hint["trigger"], "text": log.redact(hint["text"]), "verb": hint["verb"]} if hint else None,
             "pro": self.pro.snapshot() if self.pro else None,
+            "moment": moment.state(self.home),
+            "companion": {**self.companion.snapshot(now), "on": self.prefs().get("companion") is not False},
+            "clipboard": clipboard.status(self.home, access=self.clipboard_access, now=now),
+            "interact": moment.interaction_signal(
+                hid_idle=self.tact.hid_idle[0] if self.tact and self.tact.hid_idle else None,
+                secure_input=self.secure_input,
+                music_playing=self.music_playing,
+            ),
             "layers": layer_widths(),
             "ambient": ambient_state(
                 len(user_today), time.localtime(now).tm_hour, focus=self.focus_on,
@@ -841,12 +1145,14 @@ class PetRuntime:
                 "today_records": len(user_today),
                 "projects": len(projects),
                 "audit_findings": len(findings),
+                "indexed_files": index_files,
             },
             "project_names": [p["name"] for p in projects][:40],
             "write_pending": log.redact(write_pending) if write_pending else None,
             "organize": self.organize_summary(),
             "audit_findings": [log.redact(f) for f in findings[:3]],
             "recent_logs": recent_logs,
+            "recent_files": recent_files,
             "timeline": timeline,
             "prefs": self.prefs(),
             "stats": stats,
@@ -978,7 +1284,10 @@ def make_handler(runtime):
             if length < 0:
                 self._send_json(400, {"ok": False, "error": "Invalid Content-Length."})
                 return
-            raw = self.rfile.read(min(length, 32768)).decode("utf-8", errors="replace")
+            if length > 32768:
+                self._send_json(413, {"ok": False, "error": "Request is too large."})
+                return
+            raw = self.rfile.read(length).decode("utf-8", errors="replace")
             try:
                 data = json.loads(raw) if raw else {}
             except json.JSONDecodeError:
@@ -1004,15 +1313,25 @@ def make_handler(runtime):
                     self._send_json(200, runtime.recall_question(question))
             elif parsed.path == "/api/find":
                 q, body_flag = data.get("question"), data.get("body")
+                wide = data.get("wide") is True
                 bad_input = (not isinstance(q, str) or not q.strip() or len(q.strip()) > findui.MAX_QUESTION
                              or (body_flag is not None and not isinstance(body_flag, bool)))
-                res = runtime.finder.search(q, body_flag)
+                res = runtime.finder.search(q, body_flag, wide=wide)
                 self._send_json(400 if bad_input and not res.get("ok") else 200, res)
             elif parsed.path == "/api/find/open":
-                if type(data.get("rank")) is not int:
+                ref = data.get("fid") if "fid" in data else data.get("rank")   # fid가 기본, 번호는 옛 화면 호환
+                if not ((isinstance(ref, str) and 0 < len(ref) <= 64) if "fid" in data else type(ref) is int):
                     self._send_json(400, {"ok": False, "error": "번호가 올바르지 않아요."})
                 else:
-                    self._send_json(200, runtime.finder.open(data["rank"], data.get("reveal") is True))
+                    self._send_json(200, runtime.finder.open(ref, data.get("reveal") is True))
+            elif parsed.path == "/api/find/recent_open":
+                if type(data.get("recent_rank")) is not int:
+                    self._send_json(400, {"ok": False, "error": "번호가 올바르지 않아요."})
+                else:
+                    self._send_json(200, runtime.finder.open_recent(data["recent_rank"], data.get("reveal") is True))
+            elif parsed.path == "/api/find/copy":
+                res = runtime.finder.copy_bundle(data.get("ranks", []), data.get("notes", []), data.get("fids", []))
+                self._send_json(200 if res.get("ok") else 400, res)
             elif parsed.path == "/api/find/pick":
                 rank, answer = data.get("rank"), data.get("answer")
                 bad_input = (("rank" in data and rank is not None and type(rank) is not int)
@@ -1027,6 +1346,12 @@ def make_handler(runtime):
                     res = runtime.finder.signals(data.get("on"))
                     status = 400 if not isinstance(data.get("on"), bool) and not res.get("ok") else 200
                     self._send_json(status, res)
+            elif parsed.path == "/api/find/prewarm":  # 검색 미리 준비(pro 전용, 기본 꺼짐)
+                from . import prewarm
+                if not isinstance(data.get("on"), bool):
+                    self._send_json(400, {"ok": False, "error": "on은 true/false여야 합니다."})
+                else:
+                    self._send_json(200, {"ok": True, "on": prewarm.set_enabled(runtime.home, data["on"])})
             elif parsed.path == "/api/capture":
                 kind = data.get("kind", "")
                 res = runtime.capture(kind, data.get("name", ""), data.get("text", ""), data.get("size", 0))
@@ -1044,6 +1369,21 @@ def make_handler(runtime):
                 self._send_json(200, runtime.records_undo())
             elif parsed.path == "/api/organize/scan":
                 self._send_json(200, runtime.organize_scan())
+            elif parsed.path == "/api/organize/auto":
+                self._send_json(200, runtime.organize_ensure_plan())
+            elif parsed.path == "/api/organize/apply_confident":
+                res = runtime.organize_apply_confident(
+                    data.get("ids"),
+                    data.get("approve") is True,
+                    include_similar=data.get("include_similar") is True,
+                )
+                self._send_json(200 if res.get("ok") else 400, res)
+            elif parsed.path == "/api/organize/undo_direct":
+                res = runtime.organize_undo_direct(data.get("batch"), data.get("approve") is True)
+                self._send_json(200 if res.get("ok") else 400, res)
+            elif parsed.path == "/api/organize/purge_holding":
+                res = runtime.organize_purge_holding(data.get("hold_ms", 0), data.get("approve") is True)
+                self._send_json(200 if res.get("ok") else 400, res)
             elif parsed.path == "/api/organize/apply":
                 kind = str(data.get("kind") or "")
                 if kind and kind not in organize.QUARANTINE_KINDS:
@@ -1059,6 +1399,9 @@ def make_handler(runtime):
                 self._send_json(200, runtime.queue_organize_undo())
             elif parsed.path == "/api/prefs":
                 res = runtime.set_prefs(data)
+                self._send_json(200 if res.get("ok") else 400, res)
+            elif parsed.path == "/api/companion":
+                res = runtime.companion_api(data)
                 self._send_json(200 if res.get("ok") else 400, res)
             elif parsed.path == "/api/focus":
                 if not isinstance(data.get("on"), bool):
@@ -1108,6 +1451,9 @@ def make_handler(runtime):
                 self._send_json(200 if res.get("ok") else 400, res)
             elif parsed.path == "/api/memory":
                 res = runtime.learned_api(data)
+                self._send_json(200 if res.get("ok") else 400, res)
+            elif parsed.path == "/api/clipboard":
+                res = runtime.clipboard_api(data)
                 self._send_json(200 if res.get("ok") else 400, res)
             elif parsed.path == "/api/action":
                 act = data.get("action") or data.get("name", "")
@@ -1188,7 +1534,8 @@ def stop_existing_pets(home=config.HOME):
             pass
     if sys.platform == "darwin":
         try:
-            subprocess.run(["pkill", "-f", "ro-pet-host"], capture_output=True, timeout=5)
+            # 이름이 정확히 ro-pet-host인 내 프로세스만(-f는 그 글자가 든 편집기·터미널까지 끝낸다)
+            subprocess.run(["pkill", "-U", str(os.getuid()), "-x", "ro-pet-host"], capture_output=True, timeout=5)
         except subprocess.TimeoutExpired:
             pass
 
@@ -1206,16 +1553,19 @@ def _read_host(runtime, stream):
             continue
 
 
-def launch(port=0, mode="overlay", wander=True, build_only=False):
+def launch(port=0, mode="overlay", wander=True, build_only=False, no_kill=False):
     """macOS 데스크톱 오버레이+메뉴바 펫(기본) 또는 브라우저 모드로 실행한다."""
     if build_only:
         path = ensure_mac_binary(force_build=True)
         return str(path) if path else None
 
-    stop_existing_pets()
+    if not no_kill:
+        stop_existing_pets()
     runtime = PetRuntime()
     server = start_server(runtime, "127.0.0.1", port)
-    activity.Recorder().start()   # 켜져 있을 때만 남긴다(ro activity on). 꺼져 있으면 아무것도 하지 않는다
+    # 켜져 있을 때만 남긴다(ro activity on). 앱(DMG)이 mini로 돌아가면 보고 끌 화면이 없으므로 기록하지 않는다(원칙 6)
+    if runtime.edition == "pro" or os.environ.get("RO_EDITION_SOURCE") != "license":
+        activity.Recorder().start()
     actual_port = server.server_address[1]
     url = f"http://127.0.0.1:{actual_port}/"
     log.append("pet", "펫 시작", {"port": actual_port, "mode": mode}, log_dir=runtime.log_dir)
@@ -1244,22 +1594,37 @@ def launch(port=0, mode="overlay", wander=True, build_only=False):
                 cmd = [str(bin_path), "--url", url]
                 if wander:
                     cmd.append("--wander")
+                else:
+                    cmd.append("--no-wander")
+                if no_kill:
+                    cmd.append("--no-kill")
                 if runtime.edition == "mini":
                     cmd.append("--mini")
-                    child_proc = subprocess.Popen(cmd)
+                    child_proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                  text=True, bufsize=1, encoding="utf-8")
+                    runtime.attach_host(child_proc.stdin)
+                    threading.Thread(target=_read_host, args=(runtime, child_proc.stdout),
+                                     daemon=True, name="ro-host-pipe").start()
+                    runtime.sync_sensor_host()
+                    runtime.sync_clipboard_host()
                 else:  # pro: 센서는 stdout으로 오고 토스트 명령은 stdin으로 간다(네트워크 없음)
                     cmd.append("--pro")
                     child_proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                                   text=True, bufsize=1, encoding="utf-8")
                     runtime.attach_host(child_proc.stdin)
+                    runtime.sync_clipboard_host()
                     from . import prowatch
                     threading.Thread(target=prowatch.run_forever, args=(runtime.pro, threading.Event()),
                                      daemon=True, name="ro-pro-watch").start()
+                    from . import prewarm   # 스위치가 꺼져 있으면 차례마다 설정만 보고 아무것도 읽지 않는다
+                    threading.Thread(target=prewarm.run_forever, args=(runtime, threading.Event()),
+                                     daemon=True, name="ro-find-prewarm").start()
                     threading.Thread(target=_read_host, args=(runtime, child_proc.stdout),
                                      daemon=True, name="ro-host-pipe").start()
                 _write_pid_file(runtime.home, child_proc.pid)
                 runtime.on_force_restart = child_proc.terminate
                 threading.Thread(target=_license_watch, args=(runtime,), daemon=True, name="ro-license-watch").start()
+                threading.Thread(target=_companion_watch, args=(runtime,), daemon=True, name="ro-companion").start()
                 # 키로 에디션이 바뀌었고 호스트가 '지금 다시 시작'으로 끝났을 때, 또는 자동으로 받은 키로 pro가 됐을 때 다시 연다
                 restart = (child_proc.wait() == RESTART_EXIT and runtime.restart_requested) or runtime.force_restart
                 return url
@@ -1288,6 +1653,22 @@ def _license_watch(runtime):
         except Exception:   # 연락 실패가 펫을 멈추지 않는다
             pass
         time.sleep(licensenet.PENDING_EVERY)
+
+
+def _companion_watch(runtime, every=5 if os.environ.get("RO_COMPANION_FAST") else 30):
+    """하루 동행: 30초마다 낼 때인지 본다. 판단이 실패해도 펫은 멈추지 않는다."""
+    from . import companion
+    if os.environ.get("RO_COMPANION_PREVIEW"):   # 시험용: 시작 6초 뒤 한 줄을 바로 띄워 모양을 확인한다(상한·기록에는 안 셈)
+        time.sleep(6)
+        lang = runtime.prefs().get("lang") or default_lang()
+        text = companion.LINES["morning"][0 if lang == "ko" else 1]
+        runtime.send_host({"cmd": "say", "id": "preview", "text": text, "ms": 9000})
+    while True:
+        try:
+            runtime.companion_tick()
+        except Exception:
+            pass
+        time.sleep(every)
 
 
 def _restart_self(log_dir=log.LOG_DIR):

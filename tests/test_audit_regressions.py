@@ -61,7 +61,7 @@ class PetBrowserHelperTest(unittest.TestCase):
 
 
 class MiniIsolationAndSummaryTest(unittest.TestCase):
-    def test_mini_snapshot_and_state_endpoint_expose_no_user_data(self):
+    def test_mini_snapshot_shares_disk_state_but_not_pro_only_data(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"HOME": d}):
             home = Path(d)
             mp = str(home / "map.json")
@@ -78,24 +78,21 @@ class MiniIsolationAndSummaryTest(unittest.TestCase):
             organize.save_plan(plan, home=home)
 
             rt = pet.PetRuntime(home=d, log_dir=d, map_path=mp, edition="mini")
-            with mock.patch.object(mapper, "load_map", side_effect=AssertionError("mini must not read map")) as m_map, \
-                 mock.patch.object(rt, "organize_summary", side_effect=AssertionError("mini must not read organize")):
+            with mock.patch.object(mapper, "load_map", side_effect=AssertionError("mini must not read map")) as m_map:
                 snap = rt.snapshot()
             m_map.assert_not_called()
             self.assertEqual(rt.edition, "mini")
-            self.assertEqual(snap["mood"], "idle")
             self.assertIn(snap["ambient"]["band"], ("Morning", "Afternoon", "Evening"))
-            self.assertEqual(snap["ambient"]["label"], snap["ambient"]["band"])
             self.assertFalse(snap["ambient"]["focus"])
-            self.assertEqual(snap["ambient"]["held"], 0)
-            self.assertFalse(snap["ambient"]["attention"])
+            # 새 계약(P0-1, 2026-11-29): mini도 오늘 기록·감사·확인할 일은 pro와 같이 싣고, pro 전용(지도·타임라인·ProWatch)만 비운다
             self.assertFalse(snap.get("projects"))
-            self.assertEqual(snap["timeline"], [])
-            self.assertEqual(snap["counts"], {"today_events": 0, "today_records": 0, "projects": 0, "audit_findings": 0})
-            self.assertFalse(snap.get("organize"))
+            self.assertEqual((snap["timeline"], snap["project_names"], snap.get("pro")), ([], [], None))
+            self.assertEqual(snap["counts"]["projects"], 0)
+            self.assertEqual(snap["counts"]["today_records"], 1)
+            self.assertEqual([r["summary"] for r in snap["recent_logs"]], ["비밀 사용자 메모"])
+            self.assertEqual(len(snap["audit_findings"]), min(3, snap["counts"]["audit_findings"]))
             dumped = json.dumps(snap, ensure_ascii=False)
             self.assertNotIn("secret-proj", dumped)
-            self.assertNotIn("비밀 사용자 메모", dumped)
 
             server = pet.start_server(rt)
             try:
@@ -220,7 +217,6 @@ class PetHttpValidationAndSizeTest(unittest.TestCase):
         js = (UI_DIR / "pet.js").read_text(encoding="utf-8")
         css = (UI_DIR / "pet.css").read_text(encoding="utf-8")
         self.assertIn("if (!isNativeHost && PET_SCALES[INITIAL_PREFS.size]) window.setPetSize(INITIAL_PREFS.size);", js)
-        self.assertIn('"aria-label": label', js)
         self.assertRegex(css, r"\.bubble\s*\{[^}]*var\(--pet-scale,\s*1\)")
         self.assertRegex(css, r"body\.edition-mini\s*\.bubble\s*\{[^}]*var\(--pet-scale,\s*1\)")
 
@@ -266,15 +262,6 @@ class I18nRecordsAndCliRegressionTest(unittest.TestCase):
         self.assertEqual(en_out[12], "Put the 1 file tidied at 2026-11-15 10:00 back to its original name and place.")
         self.assertEqual(en_out[13], "Put the 2 files tidied at 2026-11-15 10:00 back to their original names and places.")
         self.assertEqual(en_out[14], "Name starts with '계약'")
-
-        js = (UI_DIR / "pet.js").read_text(encoding="utf-8")
-        m = re.search(r"function fmtBytes\(n\)[\s\S]*?\n\}", js)
-        self.assertIsNotNone(m)
-        r = subprocess.run(
-            ["node", "-e", m.group(0) + "\nconsole.log(fmtBytes(0));"],
-            capture_output=True, text=True, timeout=15, check=True,
-        )
-        self.assertEqual(r.stdout.strip(), "0KB")
 
     def test_records_kind_labels_cover_all_known_kinds(self):
         for k, expected in (

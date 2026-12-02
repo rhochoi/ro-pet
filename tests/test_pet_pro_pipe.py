@@ -18,14 +18,15 @@ class ProPipeTest(unittest.TestCase):
         activity.SENSOR.clear()
         self.tmp.cleanup()
 
-    def test_mini_has_no_gate_no_pipe_and_ignores_host_lines(self):
+    def test_mini_ignores_host_sensor_lines_until_consent(self):
         rt = pet.PetRuntime(edition="mini", **self.kw)
-        self.assertIsNone(rt.tact)
-        rt.attach_host(io.StringIO())
-        self.assertFalse(rt.send_host({"cmd": "toast"}))
+        self.assertIsNotNone(rt.tact)
+        out = io.StringIO()
+        rt.attach_host(out)
         self.assertFalse(rt.on_host_line(json.dumps({"type": "front", "app": "Finder"})))
         self.assertEqual(activity.SENSOR, {})
         self.assertFalse(Path(self.kw["home"], "cards.db").exists())
+        self.assertFalse(Path(self.kw["home"], "memory.db").exists())
 
     def test_pro_routes_sensor_lines_and_toast_results(self):
         rt = pet.PetRuntime(edition="pro", **self.kw)

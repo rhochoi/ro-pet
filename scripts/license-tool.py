@@ -3,7 +3,7 @@
 
   keygen --out 경로           서명용 개인 시드를 만들어 경로에 0600으로 저장하고, 공개 키 hex만 출력
                               → 출력된 공개 키를 ro/license.py의 PUBLIC_KEYS에 kid와 함께 넣는다
-  issue --secret 경로 --kid ID --id 라이선스ID (--days N | --until YYYY-MM-DD)
+  issue --secret 경로 --kid ID --id 라이선스ID --mac 설치토큰SHA256 (--days N | --until YYYY-MM-DD)
                               키 문자열을 출력(수동 발급·시험용. 운영 발급은 결제 웹훅 함수가 한다)
 
 개인 시드는 저장소 안에 두지 않는다(원칙 2). 저장소 안 경로는 거부한다.
@@ -11,6 +11,7 @@
 import argparse
 import calendar
 import os
+import re
 import secrets
 import sys
 import time
@@ -39,7 +40,9 @@ def keygen(out):
     print(f"개인 시드를 {p}에 저장했습니다(0600). 백업하고, 잃으면 새 키를 다시 발급해야 합니다.", file=sys.stderr)
 
 
-def issue(secret, kid, lic_id, days=None, until=None):
+def issue(secret, kid, lic_id, mac, days=None, until=None):
+    if not re.fullmatch(r"[0-9a-f]{64}", mac):
+        raise SystemExit("--mac은 산 Mac의 설치 토큰 SHA-256(hex 64자)이어야 합니다.")
     seed = bytes.fromhex(_outside_repo(secret).read_text().strip())
     now = int(time.time())
     if until:
@@ -53,7 +56,7 @@ def issue(secret, kid, lic_id, days=None, until=None):
         exp = now + int(days) * 86400
     if exp <= now:
         raise SystemExit(f"만료일이 이미 지났습니다: {until}")
-    payload = {"v": 1, "kid": kid, "id": lic_id, "plan": "pro", "iat": now, "exp": exp}
+    payload = {"v": 1, "kid": kid, "id": lic_id, "plan": "pro", "iat": now, "exp": exp, "i": mac}
     key = license.encode(payload, seed)
     try:
         license.parse(key, now=now, keys={kid: _ed25519.public_key(seed).hex()})  # 자기 검사
@@ -71,6 +74,7 @@ def main(argv=None):
     isu.add_argument("--secret", required=True)
     isu.add_argument("--kid", required=True)
     isu.add_argument("--id", required=True)
+    isu.add_argument("--mac", required=True)
     when = isu.add_mutually_exclusive_group(required=True)
     when.add_argument("--days", type=int)
     when.add_argument("--until")
@@ -78,7 +82,7 @@ def main(argv=None):
     if a.cmd == "keygen":
         keygen(a.out)
     else:
-        issue(a.secret, a.kid, a.id, a.days, a.until)
+        issue(a.secret, a.kid, a.id, a.mac, a.days, a.until)
 
 
 if __name__ == "__main__":

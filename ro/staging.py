@@ -14,7 +14,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import config, designmetrics, fsguard, fsutil, journal, log, scenarios
+from . import config, designmetrics, detect, fsguard, fsutil, journal, log, scenarios
 
 SURE = 0.9
 META_CAP = 0.75
@@ -27,14 +27,37 @@ class StageError(Exception):
     pass
 
 
-def item(op, path, confidence, reason, dest=None, size=None, dest_name=None):
+def _stamp(path):
+    """카드에 보여 준 그 파일인지 나중에 대조할 표시(크기·수정 시각·inode). 폴더는 inode만."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    return [st.st_dev, st.st_ino] + ([] if os.path.isdir(path) else [st.st_size, st.st_mtime_ns])
+
+
+def item(op, path, confidence, reason, dest=None, size=None, dest_name=None, kind=None, keep=None, sha=None):
     if op not in ("quarantine", "evict", "move"):
         raise StageError(f"모르는 동작: {op}")
     if op == "evict":
         confidence = min(confidence, META_CAP)
     return {"op": op, "path": str(path), "dest": str(dest) if dest else None,
             "dest_name": str(dest_name) if dest_name else None, "bytes": size,
-            "confidence": round(float(confidence), 2), "reason": reason}
+            "confidence": round(float(confidence), 2), "reason": reason, "stamp": _stamp(path),
+            "kind": kind, "keep": str(keep) if keep else None, "sha": sha}
+
+
+def _still(it, src):
+    """승인 직전 재확인: 카드를 연 뒤 파일이 바뀌었거나, 남길 쪽(중복 원본·풀린 파일)이 없어졌으면 그 이유."""
+    if it["stamp"] is not None and _stamp(src) != it["stamp"]:
+        return "카드를 연 뒤 파일이 바뀜"
+    if it["keep"] and it["kind"]:
+        try:
+            if not detect.kept_ok(it, src, src.parent.resolve()):
+                return "남겨 둔 쪽이 사라지거나 바뀜"
+        except OSError:
+            return "남겨 둔 쪽을 확인하지 못함"
+    return None
 
 
 class Stage:
@@ -100,14 +123,19 @@ class Stage:
         batch_id = None
         if files:
             roots = sorted(set(c["roots"]) | {str(trash)})
+            for r in c["roots"]:   # 승인한 지금에야 만든다(카드를 여는 것만으로는 폴더를 만들지 않는다)
+                if not Path(r).exists():
+                    Path(r).mkdir(mode=0o700)
             moving = any(it["op"] == "move" for it in files)   # 구조 보호(.obsidian 등)는 자리를 바꾸는 이동에만
+            # 격리를 먼저: 남길 쪽(중복 원본·최신판)이 같은 카드의 이동으로 먼저 사라지지 않게(ro organize와 같은 순서)
+            files.sort(key=lambda it: it["op"] != "quarantine")
             with journal.Batch(f"stage-{c['kind']}", roots, self.home, meta={"count": len(files)},
                                protect_trees=moving, learn=moving) as b:
                 batch_id = b.id
                 box = trash / b.id
                 for it in files:
                     src = Path(it["path"])
-                    why = self.held(src)
+                    why = self.held(src) or _still(it, src)
                     if why:
                         skipped.append((it["id"], why))
                         continue
@@ -156,6 +184,8 @@ class Stage:
             raise StageError("되돌릴 배치가 없어요")
         _, restored, skipped = journal.undo(c["batch"], self.home)
         designmetrics.record_nudge(c["trigger"], "undone", batch=c["batch"], log_dir=self.log_dir)
-        c["batch"] = None
+        stuck = journal.batches(self.home).get(c["batch"], {}).get("undone") is False
+        if not stuck:   # 다 돌리지 못했으면 카드에서 다시 시도할 수 있게 남긴다
+            c["batch"] = None
         files = sum(1 for it in c["items"] if it["id"] in c.get("moved", ()) and Path(it["path"]).exists())
         return {"restored": restored, "files": files, "skipped": skipped}

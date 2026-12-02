@@ -1,4 +1,5 @@
-"""작업 패턴 프로파일(memory.db). `ro pro` 전용, 사용자가 한 번 명시적으로 동의한 뒤에만 쌓는다(원칙 6, A3).
+"""작업 패턴 프로파일(memory.db). 때 찾기 엔진의 기억이다. 에디션과 상관없이 첫 실행 때 한 번 받은 명시적 동의
+(moment.answer) 뒤에만 쌓는다(원칙 6, A3).
 
 저장하는 것은 메타 통계뿐이다. 파일명·경로·본문은 담지 않는다.
   - 폴더는 이 기기에만 있는 비밀 소금으로 만든 HMAC 토큰으로만 남긴다. 화면에 보일 때만 지금 있는 폴더를
@@ -162,9 +163,9 @@ def observe(kind, key, value, home=config.HOME, now=None):
 
 
 def observe_quiet(kind, key, value, home=config.HOME, now=None):
-    """다른 기능(찾기 선택·정리 승인·앞 앱)이 곁들여 부르는 입구. ro pro이고 동의했을 때만 배우고,
-    무슨 일이 있어도 부른 쪽을 멈추지 않는다. mini(RO_EDITION≠pro)에서는 DB를 만들지도 않는다."""
-    if os.environ.get("RO_EDITION") != "pro" or not consented(home):
+    """다른 기능(찾기 선택·정리 승인·앞 앱)이 곁들여 부르는 입구. 에디션과 상관없이 첫 실행 동의
+    (moment.answer)를 받았을 때만 배우고, 무슨 일이 있어도 부른 쪽을 멈추지 않는다. 동의 전에는 DB를 만들지도 않는다."""
+    if not consented(home):
         return False
     try:
         return observe(kind, key, value, home=home, now=now)
@@ -356,12 +357,9 @@ def wipe(home=config.HOME):
 
 
 def main(argv=None):
-    """ro learned [list|on|off|pin ID|unpin ID|mute ID|unmute ID|forget ID|wipe --yes] — ro pro 전용."""
+    """ro learned [list|on|off|pin ID|unpin ID|mute ID|unmute ID|forget ID|wipe --yes] — 모든 에디션."""
     import argparse
     import sys
-    if os.environ.get("RO_EDITION") != "pro":
-        print("ro pro 전용 기능입니다(RO_EDITION=pro).", file=sys.stderr)
-        return 2
     ap = argparse.ArgumentParser(prog="ro learned", description="ro가 배운 것: 보기·고정·끄기·지우기")
     ap.add_argument("action", nargs="?", default="list",
                     choices=["list", "on", "off", "pin", "unpin", "mute", "unmute", "forget", "wipe"])

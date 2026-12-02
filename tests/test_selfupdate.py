@@ -28,24 +28,41 @@ class SelfUpdateTest(unittest.TestCase):
     def test_installed_uses_pipx(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(selfupdate, "ROOT", Path(d)), \
                 mock.patch("shutil.which", return_value="/x/pipx"):
-            self.assertEqual(selfupdate.update_command()[0], ["pipx", "upgrade", "ro-pet"])
+            self.assertEqual(selfupdate.update_command()[0], ["pipx", "upgrade", selfupdate.PACKAGE])
 
     def test_uv_tool_install_uses_uv(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(selfupdate, "ROOT", Path(d)), \
                 mock.patch("shutil.which", return_value="/x/uv"), \
                 mock.patch.object(selfupdate.sys, "prefix", "/Users/a/.local/share/uv/tools/ro-pet"):
-            self.assertEqual(selfupdate.update_command()[0], ["uv", "tool", "upgrade", "ro-pet"])
+            self.assertEqual(selfupdate.update_command()[0], ["uv", "tool", "upgrade", selfupdate.PACKAGE])
+
+    def test_this_repository_package_name_can_update_itself(self):
+        # 2026-11-25 감사 FA-01: 코드의 이름(ro-pet)과 pyproject·install.sh의 이름(ro-bot)이 달라, 갓 설치한 ro가
+        # 버전을 모르고 업데이트 대신 '다시 설치하라'를 되풀이했다
+        import re
+        root = Path(__file__).parent.parent
+        name = re.search(r'^name = "([^"]+)"', (root / "pyproject.toml").read_text(), re.M)[1]
+        installer = re.search(r'^PKG="([^"]+)"', (root / "install.sh").read_text(), re.M)[1]
+        self.assertEqual(name, installer)
+        self.assertIn(name, selfupdate.NAMES)
+        self.assertNotIn(name, selfupdate.OLD_PACKAGES)
+        for n in selfupdate.NAMES:   # 두 저장소 어느 쪽으로 설치해도 자기 이름으로 업데이트한다
+            def ver(x, n=n):
+                if x != n:
+                    raise selfupdate.importlib.metadata.PackageNotFoundError(x)
+                return "1"
+            with mock.patch.object(selfupdate.importlib.metadata, "version", ver):
+                self.assertEqual(selfupdate._package(), n)
 
     def test_old_package_name_is_not_upgraded_in_place(self):
         # 예전 이름으로 설치된 것은 upgrade로 새 이름을 받지 못한다: 명령 대신 다시 설치하라는 안내
-        for prefix in ("/Users/a/.local/share/uv/tools/rog-bot", "/Users/a/.local/pipx/venvs/rog-bot",
-                       "/Users/a/.local/share/uv/tools/ro-bot"):
+        for prefix in ("/Users/a/.local/share/uv/tools/rog-bot", "/Users/a/.local/pipx/venvs/rog-bot"):
             with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as d, \
                     mock.patch.object(selfupdate, "ROOT", Path(d)), mock.patch("shutil.which", return_value="/x/uv"), \
                     mock.patch.object(selfupdate.sys, "prefix", prefix):
                 cmd, why = selfupdate.update_command()
                 self.assertIsNone(cmd)
-                self.assertIn("ro-pet", why)
+                self.assertIn(selfupdate.PACKAGE, why)
                 self.assertIn("install.sh", why)
 
     def test_update_header_printed_before_command_output(self):

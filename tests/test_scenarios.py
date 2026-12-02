@@ -1,5 +1,7 @@
-import json
 import os
+
+os.environ.setdefault("RO_LANG", "source")  # 화면 문구는 번역 전 원문으로 검사한다(혼자 돌려도 같은 결과)
+import json
 import tempfile
 import time
 import unittest

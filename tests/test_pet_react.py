@@ -249,15 +249,12 @@ class ReactBehaviorTest(unittest.TestCase):
         pg.evaluate("window.petReact('mail')")
         pg.wait_for_timeout(400)
         style = pg.evaluate("(() => { const s = getComputedStyle(reactBadge); return [s.backgroundColor, s.color]; })()")
-        self.assertEqual(style, ["rgb(26, 25, 23)", "rgb(245, 242, 235)"])  # 먹 면 + 크림 글리프
+        self.assertEqual(style, ["rgb(0, 0, 0)", "rgb(255, 255, 255)"])  # 검은 잉크 면 + 흰 잉크 글리프
 
-    def test_master_switch_talks_to_the_host(self):
+    def test_reactions_have_no_settings_switch(self):
+        # 반응은 설정 스위치 없이 늘 켜 둔다(2026-12-01 시안 A: 설정은 색·재질·크기만)
         pg = self.page({"width": 388, "height": 760})
-        self.assertTrue(pg.evaluate("reactToggle.checked"))  # 기본은 켬
-        pg.evaluate("reactToggle.checked = false; reactToggle.dispatchEvent(new Event('change'))")
-        self.assertEqual(pg.evaluate("hostMessages.filter(m => m.type === 'react')"), [{"type": "react", "enabled": False}])
-        pg.evaluate("window.setReactState(true)")
-        self.assertTrue(pg.evaluate("reactToggle.checked"))
+        self.assertFalse(pg.evaluate("!!document.getElementById('reactToggle')"))
 
 
 if __name__ == "__main__":

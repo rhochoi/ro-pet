@@ -29,12 +29,25 @@ def _valid_day(value):
     return s
 
 
+# 파일 이름에 든 제어 문자(줄바꿈·ESC)와 글자 방향 바꾸기(RTL 덮어쓰기)는 터미널에서 명령처럼 작동하거나 이름을 속인다(원칙 4)
+_UNPRINTABLE = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+
+
+def printable(text):
+    """화면에 낼 이름: 작동하는 글자는 � 로 바꿔 보이기만 한다(파일은 그대로)."""
+    return _UNPRINTABLE.sub("\ufffd", str(text))
+
+
 def _single_line(text):
     return _CTRL_RE.sub(" ", str(text)).strip()
 SECRET_KEY = re.compile(r"pass(word)?|secret|token|api[_-]?key|credential|private[_-]?key", re.I)
 SECRET_VALUE = re.compile(
     r"(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}"
     r"|AIza[0-9A-Za-z_-]{30,}|xox[abp]-[A-Za-z0-9-]{10,}|[sr]k_(?:live|test)_[A-Za-z0-9]{10,}"
+    r"|glpat-[A-Za-z0-9_-]{16,}|\bhf_[A-Za-z0-9]{20,}|\bnpm_[A-Za-z0-9]{30,}|\bya29\.[A-Za-z0-9_-]{20,}|\bASIA[0-9A-Z]{16}"
+    r"|GOCSPX-[A-Za-z0-9_-]{20,}|xox[er][.-][A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
+    r"|shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{24,}|\bdop_v1_[a-f0-9]{32,}|hooks\.slack\.com/services/[A-Za-z0-9/]{20,}"
+    r"|\b\d{6,12}:AA[A-Za-z0-9_-]{30,}|\bRO1\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{40,}"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]+)"  # JWT
 )
@@ -48,12 +61,18 @@ SECRET_ASSIGN = re.compile(
     r"(\"[^\"]*\"|'[^']*'|[^\s&]+)", re.I)   # 따옴표 없는 값은 & 앞까지(URL의 다음 매개변수는 남긴다)
 # "비밀번호는 hunter2"처럼 조사로 이어진 값: 숫자·기호가 섞인 낱말만 비밀로 본다("비밀번호는 어떻게"는 그대로)
 SECRET_KO = re.compile(
-    r"(비밀\s*번호|패스워드|암호|토큰)(\s*[:=]\s*|\s*(?:은|는|이|가)\s+(?=\"|'|\S*[0-9!@#$%^&*_-]))"
+    r"(비밀\s*번호|비번|패스워드|암호|토큰)(\s*[:=]\s*|\s*(?:은|는|이|가)\s+(?=\"|'|\S*[0-9!@#$%^&*_-])|\s+(?=[A-Za-z0-9!@#$%^&*_-]*[0-9!@#$%^&*][A-Za-z0-9!@#$%^&*_-]*))"
     r"(?!\[REDACTED\])(\"[^\"]*\"|'[^']*'|\S+)")
 BEARER = re.compile(r"\bBearer\s+(?!\[REDACTED\])[A-Za-z0-9._~+/-]+=*", re.I)
 # 여러 줄 키 블록은 머리만이 아니라 본문까지 통째로 가린다(END가 잘려 없으면 끝까지)
 PEM_BLOCK = re.compile(r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE|PGP PRIVATE KEY BLOCK)-----"
                        r"[\s\S]*?(?:-----END [A-Z0-9 ]*-----|\Z)")
+# "password is hunter2"처럼 말로 이어진 값도 숫자·기호가 섞인 낱말만("token is valid"는 그대로)
+SECRET_EN = re.compile(r"(?<![A-Za-z0-9_-])(pass(?:word|wd|phrase|code)|api\s?key|secret|token)(\s+(?:is|was)\s+)(?!\[REDACTED\])"
+                       r"(\"[^\"]*\"|'[^']*'|(?=\S*[0-9!@#$%^&*_])\S+)", re.I)
+# curl -u 아이디:비밀번호, 연결 문자열의 AccountKey=…(앞에 다른 이름이 붙어도 값은 길다)
+CURL_USER = re.compile(r"(\bcurl\b[^\n;|]*?\s(?:-u|--user)[ =]?)([\"']?)[^\s:\"'\[]+:[^\s\"']+\2")
+ACCOUNT_KEY = re.compile(r"\b((?:Account|Shared\s?Access)\s?Key(?:Name)?\s*=\s*)[A-Za-z0-9+/=_-]{16,}", re.I)
 # https://user:pass@host 의 아이디·비밀번호
 URL_USERINFO = re.compile(r"\b([a-z][a-z0-9+.-]*://)[^/\s@]+@", re.I)
 
@@ -69,7 +88,42 @@ def redact(obj):
         obj = SECRET_VALUE.sub(MASK, obj)
         obj = BEARER.sub("Bearer " + MASK, obj)
         obj = SECRET_ASSIGN.sub(lambda m: m[1] + m[2] + MASK, obj)
+        obj = SECRET_EN.sub(lambda m: m[1] + m[2] + MASK, obj)
+        obj = CURL_USER.sub(lambda m: m[1] + MASK, obj)
+        obj = ACCOUNT_KEY.sub(lambda m: m[1] + MASK, obj)
         return SECRET_KO.sub(lambda m: m[1] + m[2] + MASK, obj)
+    return obj
+
+
+# 원칙 2의 금융·신원 식별정보. 이름·경로 검사에 쓰는 redact와 달리 사람이 쓴 글에만 건다(파일 이름의 긴 숫자를 막지 않게)
+_B, _E = r"(?<![A-Za-z0-9_-])", r"(?![A-Za-z0-9_-])"
+IDENTITY = (
+    (re.compile(_B + r"\d{6}\s*-\s*[1-8]\d{6}" + _E), "[주민번호]"),
+    (re.compile(_B + r"\d{4}[ -]\d{4}[ -]\d{4}[ -]\d{1,4}" + _E), "[카드번호]"),
+    # 번호만으로는 알 수 없어 앞말이 있을 때만: 계좌·여권·면허
+    (re.compile(r"(?<=계좌)(?:\s*번호)?[\s:=은는]*\d[\d-]{8,18}\d"), " [계좌번호]"),
+    (re.compile(r"(?<=여권)(?:\s*번호)?[\s:=은는]*[A-Z]{1,2}\d{7,8}" + _E), " [여권번호]"),
+    (re.compile(r"(?<=면허)(?:증)?(?:\s*번호)?[\s:=은는]*\d{2}-\d{2}-\d{6}-\d{2}"), " [면허번호]"),
+)
+_DIGITS = re.compile(_B + r"\d{13,19}" + _E)
+
+
+def _card(m):
+    """구분 기호 없는 카드번호: 길이만으로는 주문번호와 구별되지 않아 검증 숫자(Luhn)와 카드사 앞자리까지 맞을 때만 가린다."""
+    s = m[0]
+    total = sum(d if i % 2 == 0 else (d * 2 - 9 if d > 4 else d * 2) for i, d in enumerate(map(int, reversed(s))))
+    return "[카드번호]" if total % 10 == 0 and s[0] in "3456" and len(s) in (14, 15, 16, 19) else s
+
+
+def redact_identity(obj):
+    if isinstance(obj, dict):
+        return {k: redact_identity(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [redact_identity(v) for v in obj]
+    if isinstance(obj, str):
+        for pat, mask in IDENTITY:
+            obj = pat.sub(mask, obj)
+        return _DIGITS.sub(_card, obj)
     return obj
 
 
@@ -99,7 +153,7 @@ def append(kind, summary, data=None, engine=None, log_dir=LOG_DIR, at=None):
     event = redact({
         "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now)),
         "id": secrets.token_hex(6),  # 같은 초·같은 요약의 다른 기록도 따로 가리킬 수 있게
-        "kind": kind, "engine": engine, "summary": summary, "data": data or {},
+        "kind": kind, "engine": engine, "summary": redact_identity(summary), "data": redact_identity(data or {}),
     })
     path = _file(time.strftime("%Y-%m-%d", time.localtime(now)), log_dir)
     fsutil.ensure_dir(path.parent)
@@ -116,9 +170,12 @@ def read(day, log_dir=LOG_DIR):
     events = []
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
-            events.append(json.loads(line))
+            e = json.loads(line)
         except json.JSONDecodeError:
             continue  # 손상된 줄은 건너뛴다(기록은 수정하지 않음)
+        # JSON이지만 이벤트가 아닌 줄(숫자·빠진 항목)도 손상 줄이다. 한 줄 때문에 요약·펫이 멈추지 않게 건너뛴다
+        if isinstance(e, dict) and all(isinstance(e.get(k), str) for k in ("ts", "kind", "summary")):
+            events.append(e)
     return events
 
 
@@ -136,7 +193,7 @@ def summarize(day, log_dir=LOG_DIR):
     lines.append("")
     lines += [f"- {e['ts'][11:19]} [{e['kind']}] {e['summary']}" for e in events[-10:]]
     if len(events) > 10:
-        lines.append(f"(앞의 {len(events) - 10}개는 생략 — 전체: ro log tail -n {len(events)})")
+        lines.append(f"(앞의 {len(events) - 10}개는 생략 — 전체: ro log tail -n {len(events)} --date {day})")
     return "\n".join(lines)
 
 

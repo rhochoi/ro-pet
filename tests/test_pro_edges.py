@@ -247,21 +247,17 @@ class FalsePositives(Home):
 
 
 class MiniNoContact(Home):
-    """mini: 센서·토스트·⌥R·확인 카드·학습 DB·카드 색인을 만들지도 부르지도 않는다."""
+    """mini: 동의 전에는 센서·토스트·학습 DB를 만들지 않고, pro 전용 확인 카드·용량 정리는 닫혀 있다."""
 
-    def test_mini_runtime_creates_nothing_pro(self):
-        config.update(self.ro, pro_nudges=True, profile_learning=True)
+    def test_mini_runtime_creates_nothing_before_consent_and_no_prowatch(self):
         with mock.patch.dict(os.environ, {"RO_EDITION": "mini"}):
             rt = pet.PetRuntime(home=str(self.ro), log_dir=self.log)
             self.assertEqual(rt.edition, "mini")
-            self.assertIsNone(rt.tact)
+            self.assertIsNotNone(rt.tact)
             self.assertIsNone(rt.pro)
             self.assertFalse(rt.on_host_line('{"type": "front", "app": "Finder"}'))
             self.assertEqual(rt.nudge("disk_low", "남은 공간 9GB", "보기"), ("quiet", None))
-            self.assertFalse(rt.send_host({"cmd": "toast"}))
-            self.assertFalse(rt.learned_api({"op": "list"})["ok"])
-            rt.attach_host(object())
-            self.assertIsNone(rt._host_in)
+            self.assertTrue(rt.learned_api({"op": "list"})["ok"])
         for name in ("memory.db", "cards.db", "journal.jsonl"):
             self.assertFalse((self.ro / name).exists(), name)
 
@@ -272,27 +268,33 @@ class MiniNoContact(Home):
         srv = pet.start_server(rt, "127.0.0.1", 0)
         try:
             port = srv.server_address[1]
-            for path in ("/api/stage", "/api/memory", "/api/find"):
+            for path in ("/api/stage", "/api/find/prewarm"):
                 req = Request(f"http://127.0.0.1:{port}{path}", data=b"{}", method="POST",
                               headers={"X-Ro-Token": rt.token, "Content-Type": "application/json"})
                 with self.assertRaises(HTTPError) as ctx:
                     urlopen(req, timeout=3)
                 self.assertEqual(ctx.exception.code, 403, path)
+            # /api/memory와 /api/find는 무료 피봇에서 에디션 무관 개방 경로로 열려 있다(PIVOT-FREE.md 1절·6절)
+            mem_req = Request(f"http://127.0.0.1:{port}/api/memory", data=b"{}", method="POST",
+                              headers={"X-Ro-Token": rt.token, "Content-Type": "application/json"})
+            self.assertEqual(json.loads(urlopen(mem_req, timeout=3).read())["ok"], True)
         finally:
             srv.shutdown()
             srv.server_close()
 
-    def test_mini_host_launch_has_no_pipe_or_sensor(self):
+    def test_mini_host_launch_starts_moment_pipe_without_prowatch(self):
         src = (Path(pet.__file__).parent / "pet_mac.swift").read_text(encoding="utf-8")
-        self.assertIn("delegate.proSensor = proArg && !miniArg", src)
+        self.assertIn("case \"sensor\":", src)
         launch = Path(pet.__file__).read_text(encoding="utf-8").split("def launch(", 1)[1]
-        mini_branch = launch.split('cmd.append("--mini")', 1)[1].split("else:", 1)[0]
-        self.assertIn("subprocess.Popen(cmd)", mini_branch)                 # 파이프 없음
+        mini_branch = launch.split('if runtime.edition == "mini":', 1)[1].split("else:", 1)[0]
         self.assertNotIn("prowatch", mini_branch)
 
-    def test_mini_cli_refuses_pro_commands(self):
+    def test_mini_cli_refuses_pro_commands_and_allows_learned(self):
         env = {**os.environ, "HOME": str(self.h), "RO_EDITION": "mini"}
-        for args in (["learned"], ["cards", "report"], ["storage", "builds"]):
+        learned_run = subprocess.run([sys.executable, "-m", "ro", "learned"], env=env, capture_output=True, text=True,
+                                     cwd=str(Path(pet.__file__).parent.parent), timeout=60)
+        self.assertEqual(learned_run.returncode, 0, learned_run.stderr)
+        for args in (["cards", "report"], ["storage", "builds"]):
             r = subprocess.run([sys.executable, "-m", "ro", *args], env=env, capture_output=True, text=True,
                                cwd=str(Path(pet.__file__).parent.parent), timeout=60)
             self.assertNotEqual(r.returncode, 0, args)

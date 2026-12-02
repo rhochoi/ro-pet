@@ -187,6 +187,11 @@ def version_groups(files):
         if not explicit and not any(m[2] is None for m in members):
             continue  # (1)·_1만 있고 원본이 없으면 버전이 아니라 연속물일 수 있다
         pool = explicit or members
+        marks = {bool(FINAL_RE.match(COPY_TAIL.sub("", norm_key(m[0].stem)))) for m in explicit}
+        if len(marks) > 1:   # report_final과 report_v2: 어느 표시가 더 새것인지 이름으로는 알 수 없다 → 최근 수정본
+            keeper = max(pool, key=lambda m: m[1].st_mtime)
+            out.append(((keeper[0], keeper[1]), [(p, st) for p, st, _, _ in members if p != keeper[0]]))
+            continue
         # 명시적 판본 번호가 같을 때만 사본((1)·사본)이 아닌 원본을 우선 남긴다
         keeper = max(
             pool,

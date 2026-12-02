@@ -71,7 +71,7 @@ check_live "Customer portal & support email (site/site-config.js)" \
 
 check_live "Cloudflare Worker issuer config (issuer/wrangler.toml)" \
   'grep -qE "^POLAR_PRODUCT_YEARLY = \"[^\"]+\"" issuer/wrangler.toml && grep -qE "^POLAR_PRODUCT_MONTHLY = \"[^\"]+\"" issuer/wrangler.toml && grep -qE "^MAIL_FROM = \"[^\"]+\"" issuer/wrangler.toml && grep -qE "^SUCCESS_URL = \"https://" issuer/wrangler.toml' \
-  'Fill Polar product IDs, MAIL_FROM, SUCCESS_URL, and KV id in issuer/wrangler.toml'
+  'Fill Polar product IDs, SUCCESS_URL, and KV id in issuer/wrangler.toml'
 
 check_live "Legal pages finalized (no Draft banner in site/terms & site/refund)" \
   '! grep -q "Nothing is for sale yet" site/terms/index.html site/refund/index.html' \

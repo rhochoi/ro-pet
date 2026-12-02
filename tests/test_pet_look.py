@@ -31,8 +31,9 @@ class ColorPrefsTest(unittest.TestCase):
         for old in ("tint", "glass", "theme"):
             self.assertNotIn(old, pet.PREF_CHOICES)
         html = pet.render_html("t")
-        self.assertEqual(re.findall(r'data-key="color" data-value="(\w+)"', html),
-                         ["auto", "light", "dark", "orange"])
+        # 설정 화면은 Light·Dark 두 칸만 연다(2026-12-01 시안 A). auto·orange는 저장값으로만 남는다
+        self.assertEqual(re.findall(r'class="opt-btn theme-opt" type="button" data-value="(\w+)"', html),
+                         ["light", "dark"])
         for gone in ("Sage", "Sky", "Lilac", "#8FB39A", "#8EBBE0", "#B7A4E0"):
             self.assertNotIn(gone, html)
 
@@ -43,10 +44,10 @@ class ColorPrefsTest(unittest.TestCase):
 
     def test_ro_color_is_plain_text_without_swatches_or_settings(self):
         html = pet.render_html("t", {}, "mini")
-        style = html[html.index('id="paneSettings"'):html.index('id="writeCard"')]
-        self.assertIn('>ro color<', style)
-        labels = re.findall(r'data-key="color" data-value="\w+">([^<]+)</button>', style)
-        self.assertEqual(labels, ["System", "Light", "Dark", "Orange"])
+        style = html[html.index('id="paneSettings"'):html.index('id="toast"')]
+        self.assertIn('>Color<', style)
+        labels = re.findall(r'theme-opt" type="button" data-value="\w+">([^<]+)</button>', style)
+        self.assertEqual(labels, ["Light", "Dark"])
         for gone in ('swatch', 'id="prefsBtn"', 'id="panePrefs"', 'data-key="panel"', 'switchTab("prefs")'):
             self.assertNotIn(gone, html)
 
@@ -117,17 +118,17 @@ class ColorWebTest(unittest.TestCase):
                 page = self.page({"material": "clay"}, scheme=scheme)
                 self.assertEqual(page.evaluate(self.PANEL_DARK), dark)
                 self.assertEqual(page.evaluate("document.body.classList.contains('glass-dark')"), dark)
-                self.assertEqual(page.evaluate(self.EYE), "#F5F2EB" if dark else "#1A1917")
+                self.assertEqual(page.evaluate(self.EYE), "#FFFFFF" if dark else "#000000")
 
     def test_ro_color_and_panel_color_change_independently(self):
         page = self.page({"material": "clay"})
         page.evaluate("setLookPref('color', 'dark')")
-        self.assertEqual(page.evaluate(self.EYE), "#F5F2EB")
+        self.assertEqual(page.evaluate(self.EYE), "#FFFFFF")
         self.assertFalse(page.evaluate(self.PANEL_DARK))
         page.evaluate("setLookPref('panel', 'dark')")
         self.assertTrue(page.evaluate(self.PANEL_DARK))
         page.evaluate("setLookPref('color', 'light')")
-        self.assertEqual(page.evaluate(self.EYE), "#1A1917")
+        self.assertEqual(page.evaluate(self.EYE), "#000000")
         self.assertTrue(page.evaluate(self.PANEL_DARK))
         page.evaluate("setLookPref('panel', 'light')")
         self.assertFalse(page.evaluate(self.PANEL_DARK))
@@ -138,7 +139,7 @@ class ColorWebTest(unittest.TestCase):
         page = self.page({"material": "clay", "panel": "light"}, scheme="dark")
         page.evaluate("setLookPref('color', 'orange')")
         self.assertEqual(page.evaluate(self.FILL), "#F3874E")
-        self.assertEqual(page.evaluate(self.EYE), "#1A1917")
+        self.assertEqual(page.evaluate(self.EYE), "#000000")
         self.assertFalse(page.evaluate(self.PANEL_DARK))
         page.reload()
         page.wait_for_function("typeof window.setLookPref === 'function'")
@@ -178,7 +179,7 @@ class ColorWebTest(unittest.TestCase):
         page.route("**/api/prefs", lambda route: route.fulfill(status=200, content_type="application/json", body='{"ok":false}'))
         page.evaluate("setLookPref('color', 'orange')")
         page.wait_for_function("hostMessages.filter(m => m.type === 'look').at(-1).color === 'dark'")
-        self.assertEqual(page.evaluate(self.EYE), "#F5F2EB")
+        self.assertEqual(page.evaluate(self.EYE), "#FFFFFF")
         self.assertEqual(self.rt.prefs()["color"], "dark")
         self.assertIn("reverted", page.locator("#toast").inner_text())
 
