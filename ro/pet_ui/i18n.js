@@ -400,8 +400,8 @@ const RoI18n = (() => {
     [/^근거 · 기록 (\d+)건$/, "Evidence · $1 logged"], [/^기록 (\d+) 열기$/, "Open entry $1"],
     [/^↳ 비슷한 파일 · (.+?)( · 수정 (.+))?$/, (m, n, _, d) => `↳ Similar file · ${n}${d ? ` · edited ${d}` : ""}`],
     [/^후보 (\d+)개를 찾았어요$/, "Found $1 candidates"], [/^나머지 (\d+)개 보기$/, "Show $1 more"],
-    [/^(\d+)ms · Downloads · Documents · Desktop · iCloud Drive 안에서만 찾아요\. 비밀 파일은 보지 않아요\.$/,
-      "$1ms · Searches only Downloads, Documents, Desktop, and iCloud Drive. Secret files are skipped."],
+    [/^(\d+)ms · Downloads · Desktop · iCloud Drive 안에서만 찾아요\. 비밀 파일은 보지 않아요\.$/,
+      "$1ms · Searches only Downloads, Desktop, and iCloud Drive. Secret files are skipped."],
     [/^목록 (\d+)번에 있었어요\. 기억했어요\.$/, "It was number $1 in the list. Noted."],
     [/^이름 전체 '(.+)' 일치(.*)$/, (m, q, r) => `Whole name matches '${q}'${tail(r)}`],
     [/^이름이 '(.+)'(?:으로|로) 시작(.*)$/, (m, q, r) => `Name starts with '${q}'${tail(r)}`],
@@ -528,6 +528,7 @@ const RoI18n = (() => {
     "Connect shared rules and safety hooks to installed tools (preview, then approve) and hand off input": "공통 규칙과 안전 훅을 연결해요. 바뀔 내용을 먼저 보여 드려요",
     "Material": "재질", "Clay": "클레이", "Glass": "글래스", "ro color": "색상", "System": "자동", "Light": "라이트", "Dark": "다크", "Orange": "오렌지",
     "Size": "크기", "Small": "작게", "Medium": "보통", "Big": "크게", "Wander": "돌아다니기",
+    "Color": "색", "Walking": "돌아다녀도 될까요?",
     "Daily check-ins": "하루 안부",
     "A short line from ro a few times a day, at most 4. Ro suggests a break only after about an hour of steady work, and stays quiet in focus mode, full screen, or on a call": "하루 최대 4번, ro가 한 줄로 말을 걸어요. 쉬자는 말은 한 시간쯤 쭉 일한 뒤에만 하고, 집중 모드·전체 화면·통화 중에는 조용히 있어요",
     "Slowly strolls along the bottom of the screen": "화면 위를 천천히 걸어요", "Reactions": "앱 반응",
@@ -577,7 +578,6 @@ const RoI18n = (() => {
     "Preview expressions & motion": "표정·동작 미리보기",
     // UX v3 설정·유리상자 친근한 한국어 번역 (KO 모드 대응)
     "Style": "꾸미기",
-    "About my ro": "내 Mac의 ro 살펴보기",
     "← Back": "← 뒤로",
     "Stays on this Mac": "밖으로 안 나가요",
     "Working quietly on this Mac": "내 Mac 안에서만 조용히 일하고 있어요",
@@ -588,7 +588,7 @@ const RoI18n = (() => {
     "Off by default so ro stays calm in one spot while you focus": "집중이 깨지지 않게 평소엔 한자리에서 가만히 숨만 쉬어요",
     "Quiet heads-ups & folder safety": "조용한 알림 · 살펴보는 폴더 범위",
     "Watched folders": "살펴보는 폴더 범위",
-    "Checks Downloads, Documents, Desktop, and iCloud Drive while skipping system and secret folders automatically.":
+    "Checks Downloads, Desktop, and iCloud Drive while skipping system and secret folders automatically.":
       "내 홈 주요 폴더만 보되, 시스템·비밀 폴더는 알아서 피해 가요.",
     "Find files by context, tidy Downloads in one click with undo, all quietly on this Mac.":
       "생각나는 단어로 파일 찾기, 한 번에 되돌리는 다운로드 정리 — 모두 내 Mac 안에서만 조용히 동작해요.",

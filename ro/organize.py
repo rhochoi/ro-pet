@@ -48,7 +48,7 @@ from .tidy import check_root
 
 HOME = "~/.ro"
 ROOT = "~/Downloads"
-DEST_ROOT = "~/Documents/정리됨"
+DEST_ROOT = "~/Downloads/정리됨"
 MIN_CONFIDENCE = 0.6
 RECENT_SECONDS = 600
 TEXT_MAX = 2048
@@ -296,7 +296,7 @@ def _learned_dest_dir(ext, home, dest_root, root, cache):
         return cache[ext]
     from . import profile
     home_dir = Path.home().resolve()
-    scan_roots = [dest_root, home_dir / "Documents", home_dir / "Desktop", home_dir / "Downloads"]
+    scan_roots = [dest_root, home_dir / "Desktop", home_dir / "Downloads"]
     pref = None
     try:
         for cand in profile.preferred_folders("ext_home", ext, home=home, roots=scan_roots):

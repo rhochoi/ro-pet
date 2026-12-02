@@ -143,7 +143,7 @@ def key_of(path, roots):
         return None
     root = max(inside, key=lambda r: len(r.parts))
     known = {Path(r).expanduser().absolute(): label for r, label in zip(
-        findeval.DEFAULT_ROOTS, ("Downloads", "Documents", "Desktop", "iCloud Drive"))}
+        findeval.DEFAULT_ROOTS, ("Downloads", "Desktop", "iCloud Drive"))}
     # shortcut: 같은 이름의 사용자 root는 합산, 폴더별 개인화 단계에서 식별자를 분리한다.
     return known.get(root, findeval.nfc(root.name)), findeval.nfc(path.relative_to(root))
 

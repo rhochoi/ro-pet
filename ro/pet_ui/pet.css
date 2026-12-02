@@ -1761,7 +1761,6 @@
   .bubble-top { height: 24px; padding: 0; }
   .brand-tag { font-size: 15px; font-weight: 800; }
   .settings-stream { gap: 14px; }
-  .settings-title { font-size: 20px; font-weight: 800; color: var(--panel-fg); line-height: 1.15; }
   .settings-stream .setting-block { gap: 6px; }
   .settings-stream .setting-inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
   .settings-stream .setting-inline .segmented { width: 132px; flex: none; }

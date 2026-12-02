@@ -42,7 +42,9 @@ class PaymentScreenMarkupAndWiringTest(unittest.TestCase):
                 mock.patch.object(license, "PUBLIC_KEYS", {"t1": PUB}), \
                 mock.patch.dict(os.environ, {"RO_LICENSE_ISSUER": "https://issuer.test", "RO_EDITION_SOURCE": "license"}):
             rt = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "map.json"), edition="mini")
-            buy = rt.license_api({"action": "buy", "plan": "yearly"})
+            self.assertFalse(rt.license_api({"action": "buy", "plan": "yearly"})["ok"])   # 기본은 닫힘(2026-12-02)
+            with mock.patch.object(pet, "PURCHASES_OPEN", True):
+                buy = rt.license_api({"action": "buy", "plan": "yearly"})
             self.assertTrue(buy["ok"])
             self.assertTrue(buy["pending"])
             self.assertTrue(buy["url"].startswith("https://issuer.test/buy?plan=yearly&i="))

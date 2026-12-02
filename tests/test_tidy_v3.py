@@ -81,7 +81,7 @@ class TidyV3MetricsTest(unittest.TestCase):
         self.ro = self.base / ".ro"
         self.logs = self.base / "logs"
         self.dl = self.base / "Downloads"
-        self.docs = self.base / "Documents"
+        self.docs = self.base / "Desktop"   # 배운 폴더는 Documents가 아니라 Desktop·Downloads에서 찾는다
         self.dest = self.docs / "정리됨"
         self.dl.mkdir(parents=True)
         self.docs.mkdir(parents=True)

@@ -1,6 +1,6 @@
 """파일명·본문 검색 평가. 본문 질문 생성은 지원 형식만 읽는다.
 
-CLI 범위는 config.roots, 미설정 시 Downloads/Documents/Desktop이다.
+CLI 범위는 config.roots, 미설정 시 Downloads/Desktop/iCloud Drive다(Documents는 macOS 접근 허용을 묻기 때문에 기본에서 뺀다).
 API에서 별도 roots로 생성했다면 run에도 같은 roots를 전달한다.
 """
 import functools
@@ -22,7 +22,7 @@ from .mapper import SKIP_DIRS, is_sensitive
 HOME = config.HOME
 ICLOUD_DRIVE = "~/Library/Mobile Documents/com~apple~CloudDocs"
 DATALESS = 0x40000000  # iCloud가 원본을 내려 둔 파일(st_flags SF_DATALESS)
-DEFAULT_ROOTS = ["~/Downloads", "~/Documents", "~/Desktop", ICLOUD_DRIVE]
+DEFAULT_ROOTS = ["~/Downloads", "~/Desktop", ICLOUD_DRIVE]
 TYPES = ("name_part", "name_choseong", "name_typo", "kind_time", "ambiguous", "combo", "content_phrase", "content_words", "ocr_phrase", "real")
 CHOSEONG = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
 

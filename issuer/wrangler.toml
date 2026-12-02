@@ -17,3 +17,9 @@ SUCCESS_URL = "https://getropet.com/thanks/?checkout_id={CHECKOUT_ID}"
 [[kv_namespaces]]
 binding = "LICENSES"
 id = "e0ab94b2198f4fba8c63505ba3c97032"
+
+# 말풍선 질문 답(익명) 저장소. 만들기: npx wrangler d1 create ro-survey, 표: npx wrangler d1 execute ro-survey --remote --file schema.sql
+[[d1_databases]]
+binding = "SURVEY"
+database_name = "ro-survey"
+database_id = "9829ce57-3691-447b-b32f-930ad977c70f"

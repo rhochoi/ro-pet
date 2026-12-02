@@ -17,7 +17,7 @@ class ProDogfoodRegressionTest(unittest.TestCase):
         self.h = Path(self.tmp.name).resolve() / "home"
         self.ro = self.h / ".ro"
         self.dl = self.h / "Downloads"
-        self.docs = self.h / "Documents"
+        self.docs = self.h / "Desktop"   # 배운 폴더는 Documents가 아니라 Desktop·Downloads에서 찾는다
         self.apps = self.h / "Applications"
         self.projects = self.h / "Projects"
         for d in (self.ro, self.dl, self.docs / "가_임시", self.docs / "하반기_계약", self.docs / "정리됨", self.apps, self.projects):

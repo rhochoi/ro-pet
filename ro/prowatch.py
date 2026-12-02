@@ -268,7 +268,7 @@ class ProWatch:
             near = dest_root_p
             while not near.parent.exists():
                 near = near.parent
-            # 홈 바로 아래(~/Documents)부터 없으면 홈 전체를 허용할 수 없으니 그 폴더를 허용 루트로 두고 승인한 뒤에 만든다
+            # 홈 바로 아래 폴더부터 없으면 홈 전체를 허용할 수 없으니 그 폴더를 허용 루트로 두고 승인한 뒤에 만든다
             roots.add(str(near if near.parent == Path.home().resolve() else near.parent))
         return self.stage.open("organize", "download_burst" if proactive else "manual_organize", items, sorted(roots),
                                "파일 정리 후보", proactive=proactive)
