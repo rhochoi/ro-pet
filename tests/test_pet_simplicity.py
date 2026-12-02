@@ -209,39 +209,21 @@ class PetSimplicityTests(unittest.TestCase):
 
     def test_core_features_and_payment_are_within_two_clicks(self) -> None:
         html = PET_HTML.read_text(encoding="utf-8")
-        # 1. Core pet style & license controls (Material Clay/Glass, Wander toggle, Pro/License buttons) are 1 click in #paneSettings
+        # 1. 설정은 색·재질·크기만, 각각 1클릭(2026-12-01 시안 A)
         for one_click_selector in (
+            'data-value="light"',
+            'data-value="dark"',
             'data-mat="clay"',
             'data-mat="glass"',
-            'id="wanderToggle"',
-            'id="proOpenBuyBtn"',
-            'id="proOpenKeyBtn"',
+            'data-size="small"',
+            'data-size="medium"',
+            'data-size="big"',
         ):
             self.assertIn(one_click_selector, html)
+        for gone in ('id="wanderToggle"', 'id="proOpenBuyBtn"', 'id="proModal"', "<details"):
+            self.assertNotIn(gone, html)
 
-        # 2. Core Pro actions (Ask/Find input, Tidy Downloads scan/undo) are 1 click in #paneHome / #paneOrganize
-        for one_click_pro in (
-            'id="askInput"',
-            'id="orgScanBtn"',
-            'id="orgUndoBtn"',
-        ):
-            self.assertIn(one_click_pro, html)
-
-        # 3. Secondary controls (Color, Size, Reactions, Expression/Motion previews, AI tools & learning, Confirm card/disk) are <= 2 clicks
-        # (Click 1: expand <summary>, Click 2: click the control inside <details>)
-        details_blocks = re.findall(r"<details\b[^>]*>([\s\S]*?)</details>", html)
-        self.assertGreaterEqual(len(details_blocks), 3)
-        for nested in ("<details",):
-            for blk in details_blocks:
-                self.assertNotIn(
-                    nested,
-                    blk,
-                    "No nested <details> allowed; every collapsed control must remain <= 2 clicks",
-                )
-
-        # In-app payment / license modal actions are <= 2 clicks (Click 1: #proOpenBuyBtn, Click 2: #proCheckoutBtn).
-        # 키는 사용자가 입력하지 않는다(결제 후 자동 활성화) — 키 입력 칸이 다시 생기지 않게 막는다
-        self.assertIn('id="proCheckoutBtn"', html)
+        # 3. 접힌 설정(<details>)은 없다. 키 입력 칸도 다시 생기지 않게 막는다
         self.assertNotIn('id="proKeyInput"', html)
         self.assertNotIn('id="proKeySaveBtn"', html)
 

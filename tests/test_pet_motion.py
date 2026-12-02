@@ -660,16 +660,12 @@ class IdleTest(MotionBase):
           const petUpdated = petWrap.classList.contains('mood-recording') && !attnDot.hidden;
           const paletteReady = projectNames.includes('idle-test') && ambient.focus;
           setBubbleOpen(true);
-          return {unchanged, petUpdated, paletteReady, title: greetingTitle.textContent,
-            records: metricEvents.textContent, timeline: timelineList.textContent,
-            focus: focusBtn.getAttribute('aria-pressed')};
+          return {unchanged, petUpdated, paletteReady,
+            focus: String(ambient.focus)};
         }""")
         self.assertTrue(result['unchanged'])
         self.assertTrue(result['petUpdated'])
         self.assertTrue(result['paletteReady'])
-        self.assertEqual(result['title'], '오늘 7건 기록했어요.')
-        self.assertEqual(result['records'], '7')
-        self.assertIn('새 타임라인', result['timeline'])
         self.assertEqual(result['focus'], 'true')
         pg.context.close()
 

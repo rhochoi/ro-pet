@@ -75,11 +75,6 @@ class StrokeWebTest(unittest.TestCase):
         self.assertIsNone(self.page.locator("#bubbleTop").get_attribute("title"))
         self.assertIn("ro", self.page.locator("#petWrap").get_attribute("aria-label"))
 
-    def test_file_drop_caption_is_visible(self):
-        self.page.evaluate("setDropActive(true)")
-        self.page.wait_for_timeout(300)
-        self.assertGreater(float(self.page.evaluate("getComputedStyle(petCaption).opacity")), 0.5)
-
     def test_caption_does_not_appear_on_hover(self):
         self.page.mouse.move(self.x + self.w / 2, self.y)
         self.page.wait_for_timeout(300)

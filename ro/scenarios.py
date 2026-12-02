@@ -16,6 +16,7 @@ from collections import deque
 from pathlib import Path
 
 from . import designmetrics, detect, fsguard, log
+from .mapper import is_sensitive
 
 DISK_LOW = 15 * 1024 ** 3
 INSTALLER_EXTS = (".dmg", ".pkg")
@@ -90,7 +91,10 @@ def installed_installers(downloads="~/Downloads", app_dirs=("/Applications", "~/
         if not e.name.lower().endswith(INSTALLER_EXTS) or e.name.startswith("."):
             continue
         p = Path(e.path)
-        st = e.stat(follow_symlinks=False)
+        try:
+            st = e.stat(follow_symlinks=False)
+        except OSError:   # 훑는 사이에 사라진 파일
+            continue
         if fsguard.is_dataless(p, st) or fsguard.is_lock_file(p.name) or now - st.st_mtime < INSTALL_SETTLE:
             continue
         key = _norm(p.stem)
@@ -159,13 +163,16 @@ class SeekWatch:
 
 # ---- 풀린 압축 원본 & 중복 다운로드 (읽기 전용) ----
 ARCHIVE_EXTS = (".zip",)
-REVIEW_KEYWORDS = ("계약", "영수증", "세금", "급여", "연봉", "invoice", "contract", "receipt", "tax", "payroll")
+REVIEW_KEYWORDS = ("계약", "영수증", "세금", "급여", "연봉", "신분증", "여권", "면허증", "주민등록", "가족관계", "진단서", "보험",
+                   "passport", "invoice", "contract", "receipt", "tax", "payroll")
 DUP_MAX_BYTES = 100 * 1024 * 1024  # 백그라운드 중복 감지는 100MB 이하 파일만 해시한다
 DUP_MAX_FILES = 200
+ZIP_MAX_BYTES = 500 * 1024 * 1024  # 백그라운드에서 풀린 파일을 대조할 압축의 최대 크기
 
 
 def unpacked_archives(downloads="~/Downloads", now=None):
-    """[{path, extracted, bytes}] 같은 폴더 안에 이미 같은 이름의 폴더로 압축이 풀려 있는 .zip 원본(읽기 전용)."""
+    """[{path, extracted, base, bytes}] 안의 모든 파일이 옆에 같은 내용(CRC)으로 풀려 있는 .zip 원본(읽기 전용).
+    이름만 같은 폴더를 '풀려 있다'고 말하면 하나뿐인 원본을 치우게 된다."""
     now = time.time() if now is None else now
     base = Path(downloads).expanduser()
     try:
@@ -185,8 +192,11 @@ def unpacked_archives(downloads="~/Downloads", now=None):
         if fsguard.is_dataless(p, st) or fsguard.is_lock_file(p.name) or now - st.st_mtime < INSTALL_SETTLE:
             continue
         key = _norm(p.stem)
-        if len(key) >= 3 and key in dirs:
-            out.append({"path": str(p), "extracted": dirs[key], "bytes": st.st_size})
+        if len(key) < 3 or key not in dirs or is_sensitive(p.name) or st.st_size > ZIP_MAX_BYTES:
+            continue
+        found = detect.extracted(p, base.resolve())
+        if found:
+            out.append({"path": str(p), "extracted": dirs[key], "base": str(found[0]), "bytes": st.st_size})
     return out
 
 
@@ -210,7 +220,7 @@ def duplicate_downloads(downloads="~/Downloads", now=None):
         if st.st_size <= 0 or st.st_size > DUP_MAX_BYTES or fsguard.is_dataless(p, st) or fsguard.is_lock_file(p.name) or now - st.st_mtime < INSTALL_SETTLE:
             continue
         lower = p.name.casefold()
-        if any(k in lower for k in REVIEW_KEYWORDS):
+        if any(k in lower for k in REVIEW_KEYWORDS) or is_sensitive(p.name):
             continue
         files.append((p, st))
         if len(files) >= DUP_MAX_FILES:
@@ -218,7 +228,7 @@ def duplicate_downloads(downloads="~/Downloads", now=None):
     out = []
     for keeper, dups, _sha in detect.duplicate_groups(files):
         for dup, dst in dups:
-            out.append({"path": str(dup), "original": keeper.name, "bytes": dst.st_size})
+            out.append({"path": str(dup), "original": keeper.name, "keep": str(keeper), "sha": _sha, "bytes": dst.st_size})
     return out
 
 

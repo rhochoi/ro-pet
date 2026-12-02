@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import fsutil, log
+from .mapper import is_sensitive
 
 HOME = "~/.ro"
 UNDO_WINDOW = 24 * 3600
@@ -65,10 +66,11 @@ def live(events, revoked=None):
 
 def excerpt(text, lines=EXCERPT_LINES):
     out = []
-    for raw in (text or "")[:TEXT_CAP].splitlines():
+    # 줄로 나누고 자르기 전에 통째로 가린다: 개인 키 본문처럼 여러 줄짜리 비밀은 한 줄씩 보면 비밀로 보이지 않는다
+    for raw in log.redact_identity(log.redact((text or "")[:TEXT_CAP])).splitlines():
         s = re.sub(r"\s+", " ", raw).strip(" #>*-\t")
         if len(s) >= 2:
-            out.append(log.redact(s[:LINE_CAP]))
+            out.append(s[:LINE_CAP])
         if len(out) == lines:
             break
     return out
@@ -93,7 +95,11 @@ def _safe_url(url):
 
 def capture(kind, name, text, size, projects, log_dir=log.LOG_DIR):
     """드롭/입력 한 건을 기록한다. 반환: {ok, id, summary, excerpt, project, candidates}."""
-    name = log.redact(str(name or ""))[:80] or "이름 없음"
+    if kind == "file" and is_sensitive(str(name or "")):   # 이름만 봐도 비밀번호·열쇠 파일: 내용은 한 줄도 남기지 않는다
+        return {"ok": False, "error": "비밀번호·열쇠 파일로 보여 기록하지 않았어요."}
+    if kind == "file" and "\0" in str(text or ""):
+        return {"ok": False, "error": "읽을 수 있는 텍스트가 없어요."}
+    name = log.redact_identity(log.redact(str(name or "")))[:80] or "이름 없음"
     if kind == "link":
         url = _safe_url((text or "").strip())
         if not url:

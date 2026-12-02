@@ -57,180 +57,26 @@ class PetLayoutTest(unittest.TestCase):
         page = ctx.new_page()
         page.goto(self.url)
         page.wait_for_selector("#stage")
-        page.wait_for_function("Number(document.querySelector('#metricEvents').textContent) >= 3")
         page.evaluate("setBubbleOpen(true)")
+        page.wait_for_selector("#paneSettings", state="visible")
         return page
 
-    def test_tabs_keep_height_position_and_accessible_sizes(self):
-        page = self.open_page()
-        measurements = []
-        for tab in ("Home", "Timeline", "Organize", "Settings"):
-            page.click("#tabBtn" + tab)
-            measurements.append(page.evaluate("""() => {
-                const visible = el => el.checkVisibility() && el.getBoundingClientRect().height > 0;
-                const leaves = [...bubble.querySelectorAll('*')].filter(el => visible(el) && !el.children.length && el.textContent.trim());
-                const controls = [...bubble.querySelectorAll('button,input,select,summary,[role="option"],.switch')].filter(visible);
-                const small = controls.filter(el => { const r = el.getBoundingClientRect(); return r.width < 28 || r.height < 28; });  // 누르는 곳 28px 미만 금지(DESIGN-SYSTEM 2.5)
-                return {height: bubble.getBoundingClientRect().height,
-                        y: document.querySelector('.nav-tabs').getBoundingClientRect().y,
-                        minFont: Math.min(...leaves.map(el => parseFloat(getComputedStyle(el).fontSize))),
-                        small: small.map(el => el.id || el.className)};
-            }"""))
-        self.assertEqual(len({m["height"] for m in measurements}), 1, measurements)
-        self.assertEqual(len({m["y"] for m in measurements}), 1, measurements)
-        self.assertEqual(measurements[0]["height"], 602)
-        for m in measurements:
-            self.assertGreaterEqual(m["minFont"], 12, m)  # 11px 폐지(2026-11-23)
-            self.assertEqual(m["small"], [], m)
-
-    def test_no_clear_notice_control(self):
-        page = self.open_page()
-        page.evaluate("window.setMoodPreview('idle', 8000); applyState({mood: 'idle'})")
-        self.assertEqual(page.locator("#clearBtn").count(), 0)   # 알림을 닫는 버튼과 답변 카드는 질문 흐름과 함께 없어졌다
-        self.assertEqual(page.locator("#answerCard").count(), 0)
-    def test_panel_and_palette_fit_window(self):
-        page = self.open_page()
-        page.evaluate("""async () => {
-            await runRecall('오늘 뭐 했지?');
-            showGuide('패널 높이 확인 '.repeat(120));
-            await refreshState();
-        }""")
-        self.assertGreaterEqual(page.locator("#bubble").bounding_box()["y"], 0)
-        self.assertTrue(page.locator("#tabBtnSettings").is_visible())
-        page.click("#tabBtnSettings")
-        self.assertIn("active", page.locator("#tabBtnSettings").get_attribute("class"))
-        page.keyboard.press("Alt+KeyR")
-        page.wait_for_selector("#palInput", state="visible")
-        self.assertGreaterEqual(page.locator("#palInput").bounding_box()["y"], 0)
-
-    def test_capture_toast_is_not_clipped(self):
-        page = self.open_page()
-        page.evaluate('capture("text", "메모", "긴 메모 텍스트", 10)')
-        toast = page.locator("#toast")
-        self.assertTrue(toast.is_visible())
-        self.assertTrue(toast.evaluate("el => el.scrollHeight <= el.clientHeight + 1"))
-        select = toast.locator("select")
-        self.assertTrue(select.is_visible())
-        rect, sel = toast.bounding_box(), select.bounding_box()
-        self.assertLessEqual(sel["y"] + sel["height"], rect["y"] + rect["height"] + 1)
-
-    def test_main_input_recall_and_guide_card(self):
-        page = self.open_page()
-        paths = []
-        page.on("request", lambda r: paths.append(urlsplit(r.url).path))
-        page.fill("#askInput", "오늘 뭐 했지?")
-        with page.expect_response(lambda r: urlsplit(r.url).path == "/api/recall"):
-            page.press("#askInput", "Enter")
-        page.wait_for_selector("#recallCard", state="visible")
-
-        page.click('[data-tab="settings"]')
-        page.fill("#askInput", "2 더하기 2는?")
-        page.press("#askInput", "Enter")
-        page.wait_for_selector("#sendCard", state="visible")  # 안내 카드는 탭 밖이라 설정 탭에서도 보인다
-        self.assertEqual(page.inner_text("#sendHead"), "어떻게 할까요? ro는 기록과 파일 찾기를 하고, 질문은 AI 도구로 넘겨요.")
-        self.assertEqual(page.locator("#sendApproveBtn").count(), 0)   # 엔진으로 보내는 버튼은 없다
-        with page.expect_response(lambda r: urlsplit(r.url).path == "/api/capture"):   # 남은 선택지 1: 기록으로만 남기기
-            page.click("#sendRecordBtn")
-        page.wait_for_selector("#sendCard", state="hidden")
-
-        page.fill("#askInput", "2 더하기 2는?")
-        page.press("#askInput", "Enter")
-        page.wait_for_selector("#sendCard", state="visible")
-        with page.expect_response(lambda r: urlsplit(r.url).path == "/api/find"):      # 남은 선택지 2: 내 파일에서 찾기
-            page.click("#sendFindBtn")
-        self.assertEqual([p for p in paths if p.startswith("/api/ask")], [])
-
-    def test_main_input_record_and_preview_cancel(self):
-        page = self.open_page()
-        asks = []
-        page.on("request", lambda r: asks.append(r.post_data_json)
-                if urlsplit(r.url).path == "/api/ask" and r.method == "POST" else None)
-        page.fill("#askInput", "/기록 직접 남긴 메모")
-        with page.expect_response(lambda r: urlsplit(r.url).path == "/api/capture"):
-            page.press("#askInput", "Enter")
-        page.wait_for_selector("#toast select", state="visible")
-        page.fill("#askInput", "2 더하기 3은?")
-        page.press("#askInput", "Enter")
-        page.wait_for_selector("#sendCard", state="visible")
-        page.click("#sendCancelBtn")
-        self.assertEqual(page.input_value("#askInput"), "2 더하기 3은?")
-        self.assertFalse(page.locator("#sendCard").is_visible())
-        self.assertEqual(asks, [])
-
-    def test_organize_approval_visible_in_organize_tab(self):
-        # 서버가 보는 HOME만 임시 경로로 바꾼다. 승인하지 않은 파일은 그대로 둔다
-        with mock.patch.dict(os.environ, {"HOME": str(Path(self.fs.name).resolve())}):
-            page = self.open_page()
-            page.click('[data-tab="organize"]')
-            page.click("#orgScanBtn")
-            page.wait_for_function("document.querySelector('#orgCats .org-go')")
-            page.locator("#orgCats .org-go").first.click()
-            page.wait_for_selector("#writeCard", state="visible")
-            self.assertIn("active", page.locator("#tabBtnOrganize").get_attribute("class"))
-            self.assertIn("파일 정리", page.inner_text("#writeText"))
-            page.click("#writeRejectBtn")
-            page.wait_for_selector("#writeCard", state="hidden")
-            self.assertTrue((self.org_root / "pic.png").exists())
-
-    def test_lost_connection_keeps_last_content_and_draft(self):
-        page = self.open_page()
-        page.route("**/api/state", lambda route: route.fulfill(status=403, body='{"ok":false}',
-                                                               content_type="application/json"))
-        page.evaluate("refreshState()")
-        page.wait_for_selector("#staleBanner", state="visible")
-        self.assertGreaterEqual(int(page.inner_text("#metricEvents")), 3)   # 0건 화면으로 바뀌지 않는다
-        page.route("**/api/capture", lambda route: route.abort())
-        page.fill("#askInput", "/기록 연결 오류 때 보존할 문장")
-        page.press("#askInput", "Enter")
-        page.wait_for_function("document.querySelector('#askInput').value.includes('보존할 문장')")
-
-    def test_empty_recall_has_no_null_text_and_time_words_do_not_hijack_questions(self):
-        page = self.open_page()
-        page.evaluate("runRecall('존재하지않는검색어 기록 찾아줘')")
-        page.wait_for_selector("#recallCard", state="visible")
-        self.assertNotIn("null", page.inner_text("#recallCard"))
-        paths = []
-        page.on("request", lambda r: paths.append(urlsplit(r.url).path))
-        page.fill("#askInput", "오늘 ro.bot 구조를 설명해줘")
-        page.press("#askInput", "Enter")
-        page.wait_for_selector("#sendCard", state="visible")   # '오늘'만 붙은 일반 요청은 회상으로 새지 않고 안내 카드로 간다
-        self.assertNotIn("/api/recall", paths)
-        self.assertEqual(page.inner_text("#sendHead"), "어떻게 할까요? ro는 기록과 파일 찾기를 하고, 질문은 AI 도구로 넘겨요.")
-        page.click("#sendCancelBtn")
     def test_failed_prefs_save_reverts_the_screen(self):
         page = self.open_page()
         before = page.evaluate("document.body.className")
         page.route("**/api/prefs", lambda route: route.fulfill(status=200, body='{"ok":false}',
                                                                content_type="application/json"))
-        page.click('[data-tab="settings"]')
         page.click('[data-mat="glass"]')
         page.wait_for_function("document.querySelector('#toast').innerText.includes('reverted')")
         self.assertEqual(set(page.evaluate("document.body.className").split()), set(before.split()))
 
-    def test_no_setup_card_without_map(self):
-        with tempfile.TemporaryDirectory() as d:
-            rt = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "map.json"))
-            srv = pet.start_server(rt)
-            try:
-                ctx = self.browser.new_context(viewport={"width": 388, "height": 760}, reduced_motion="reduce")
-                self.addCleanup(ctx.close)
-                page = ctx.new_page()
-                page.goto("http://127.0.0.1:%d/" % srv.server_address[1])
-                page.wait_for_selector("#stage")
-                page.evaluate("setBubbleOpen(true)")
-                page.wait_for_selector("#metricProjects", state="visible")
-                self.assertEqual(page.locator("#setupCard").count(), 0)   # 질문 준비(지도·엔진) 안내는 질문과 함께 없어졌다
-                self.assertEqual(page.inner_text("#metricProjects"), "0")
-            finally:
-                srv.shutdown()
-                srv.server_close()
     def test_reopened_panel_stays_inside_after_dragging_pet(self):
         page = self.open_page()
         page.click("#closeBtn")
         bb = page.locator(".ro-bot").bounding_box()
         page.mouse.move(bb["x"] + 20, bb["y"] + 10)
         page.mouse.down()
-        page.mouse.move(10, bb["y"] + 10, steps=15)  # 말풍선이 닫힌 채로 왼쪽 끝까지 옮긴다
+        page.mouse.move(10, bb["y"] + 10, steps=15)
         page.mouse.up()
         page.wait_for_timeout(600)
         page.evaluate("setBubbleOpen(true)")
@@ -241,72 +87,35 @@ class PetLayoutTest(unittest.TestCase):
     def test_glass_eyes_have_no_box_outline_and_stay_visible_in_dark_mode(self):
         page = self.open_page()
         page.evaluate("materialMode = 'glass'; updateMaterialUI(); colorMode = 'light'; updateLookUI();")
-        for shape in ("squint", "happy", "swirl"):  # 상자 테두리가 있으면 마름모·반원·원이 보였다
+        for shape in ("squint", "happy", "swirl"):
             page.evaluate(f"document.getElementById('petWrap').dataset.eyes = '{shape}'")
             self.assertEqual(page.evaluate("getComputedStyle(eyeL).boxShadow"), "none", shape)
         lum = "(c => { const [r, g, b] = c.match(/\\d+/g).map(Number); return (0.2126*r + 0.7152*g + 0.0722*b) / 255; })"
         dark_eye = page.evaluate(f"{lum}(getComputedStyle(document.body).getPropertyValue('--bot-eye').trim().replace('#','').match(/../g).map(h => parseInt(h,16)).join(','))")
         page.evaluate("colorMode = 'dark'; updateLookUI();")
         light_eye = page.evaluate(f"{lum}(getComputedStyle(document.body).getPropertyValue('--bot-eye').trim().replace('#','').match(/../g).map(h => parseInt(h,16)).join(','))")
-        self.assertLess(dark_eye, 0.2)    # 밝은 유리엔 진한 눈
-        self.assertGreater(light_eye, 0.8)  # 연기 유리(어두운 모드)엔 밝은 눈
+        self.assertLess(dark_eye, 0.2)
+        self.assertGreater(light_eye, 0.8)
         page.evaluate("delete document.getElementById('petWrap').dataset.eyes; materialMode = 'clay'; updateMaterialUI(); colorMode = 'auto'; updateLookUI();")
 
-    def test_style_tab_follows_the_alignment_rules(self):
+    def test_style_pane_follows_the_alignment_rules(self):
+        # 상태창은 색·재질·크기·걷기 네 줄뿐이다. 분절 컨트롤은 좌우 여백이 같고 높이가 하나로 모인다
         page = self.open_page()
-        page.click('[data-tab="settings"]')
         got = page.evaluate("""() => {
             const b = bubble.getBoundingClientRect();
             const visible = el => el.checkVisibility() && el.getBoundingClientRect().width > 0;
             const groups = [...document.querySelectorAll('#paneSettings .segmented')].filter(visible);
             return {
-              insets: groups.map(g => { const r = g.getBoundingClientRect(); return [r.left - b.left, b.right - r.right]; }),
-              groupHeights: groups.map(g => g.getBoundingClientRect().height),
-              buttonHeights: [...new Set([...document.querySelectorAll('#paneSettings .segmented .opt-btn')].filter(visible)
-                .map(el => el.getBoundingClientRect().height))],
-              switchRight: b.right - document.querySelector('.switch').getBoundingClientRect().right,
+              insets: groups.filter(g => g.closest('.setting-inline') === null)   // Walking은 한 줄에 라벨과 나란히 오른쪽에 붙는다
+                .map(g => { const r = g.getBoundingClientRect(); return [r.left - b.left, b.right - r.right]; }),
+              groupHeights: [...new Set(groups.map(g => Math.round(g.getBoundingClientRect().height)))],
+              count: groups.length,
             };
         }""")
-        self.assertTrue(got["insets"])
+        self.assertEqual(got["count"], 4)          # Color · Material · Size · Walking
         for left, right in got["insets"]:
-            self.assertAlmostEqual(left, right, delta=1)  # 양쪽 여백이 같다
-            self.assertAlmostEqual(left, 17, delta=1)     # 패널 안쪽 16 + 테두리 1
-        self.assertAlmostEqual(got["switchRight"], 17, delta=1)
-        self.assertEqual(set(got["groupHeights"]), {32})
-        self.assertEqual(got["buttonHeights"], [28])
-
-    def test_overflowing_design_panel_fades_instead_of_cutting_a_row(self):
-        rt = pet.PetRuntime(home=self.tmp.name, log_dir=self.tmp.name, map_path=str(Path(self.tmp.name) / "map.json"),
-                            edition="mini")
-        srv = pet.start_server(rt)
-        self.addCleanup(srv.server_close)
-        self.addCleanup(srv.shutdown)
-        ctx = self.browser.new_context(viewport={"width": 388, "height": 500})
-        self.addCleanup(ctx.close)
-        page = ctx.new_page()
-        page.goto("http://127.0.0.1:%d/" % srv.server_address[1])
-        page.wait_for_function("typeof setBubbleOpen === 'function'")
-        page.evaluate("setBubbleOpen(true)")
-        got = page.evaluate("""() => {
-            const p = document.querySelector('.tab-pane.active'), s = getComputedStyle(p);
-            return {overflow: p.scrollHeight > p.clientHeight, mask: s.webkitMaskImage || s.maskImage,
-                    bottom: parseFloat(s.paddingBottom) + parseFloat(getComputedStyle(bubble).paddingBottom)};
-        }""")
-        self.assertTrue(got["overflow"])
-        self.assertIn("linear-gradient", got["mask"])
-        self.assertEqual(got["bottom"], 16)
-
-    def test_stats_toggle_stays_on_home(self):
-        page = self.open_page()
-        page.click("#filterStatsBtn")
-        self.assertTrue(page.locator("#statsView").is_visible())
-        self.assertFalse(page.locator("#activityList").is_visible())
-        self.assertIn("active", page.locator("#tabBtnHome").get_attribute("class"))
-        self.assertEqual(page.locator("#filterStatsBtn").get_attribute("aria-pressed"), "true")
-        page.click("#filterSummaryBtn")
-        self.assertFalse(page.locator("#statsView").is_visible())
-        self.assertTrue(page.locator("#activityList").is_visible())
-        self.assertEqual(page.locator("#filterSummaryBtn").get_attribute("aria-pressed"), "true")
+            self.assertAlmostEqual(left, right, delta=1)
+        self.assertEqual(len(got["groupHeights"]), 1)
 
 
 @unittest.skipUnless(shutil.which("node"), "JS blur 단위 검사에 node 필요")
@@ -321,40 +130,37 @@ const performance = {now: () => now};
 const bubble = {classList: {contains: () => hidden, toggle: (_, v) => {hidden = v;}}};
 const window = {addEventListener: (name, fn) => {assert.equal(name, 'blur'); blur = fn;}};
 const askInput = {value: ''};
-const writeCard = {style: {display: 'none'}}, sendCard = {style: {display: 'none'}};
+const writeCard = {style: {display: 'none'}};
 const ambient = {focus: false}, palette = {hidden: true};
 const connWin = {hidden: true};
 const document = {getElementById: (id) => ({connWin, palette})[id], querySelectorAll: () => []};
 const isNativeHost = true, notifyHost = () => {};
+const syncPanelGlass = () => {};
 const latestState = null;
 let bubbleOpenedAt = 0;
 SOURCE
 function reset() {
   hidden = true; askInput.value = '';
-  writeCard.style.display = sendCard.style.display = 'none'; ambient.focus = false; palette.hidden = true;
+  writeCard.style.display = 'none'; ambient.focus = false; palette.hidden = true;
   setBubbleOpen(true); now += 301;
 }
 for (const [name, protect] of [
-  ['draft', () => {askInput.value = '초안';}],
-  ['whitespace', () => {askInput.value = ' ';}],
-  ['write', () => {writeCard.style.display = 'flex';}],
-  ['send', () => {sendCard.style.display = 'flex';}],
   ['focus', () => {ambient.focus = true;}],
-  ['palette', () => {palette.hidden = false;}],
 ]) {reset(); protect(); blur(); assert.equal(hidden, false, name);}
 reset(); blur(); assert.equal(hidden, true, 'empty input closes');
 reset(); now = bubbleOpenedAt + 299; blur(); assert.equal(hidden, false, 'opening grace');
 now = bubbleOpenedAt + 300; blur(); assert.equal(hidden, true, 'grace ends');
 reset(); setBubbleOpen(true); blur(); assert.equal(hidden, true, 'already open does not renew grace');
-// 패널이 닫히면 안의 창(연결·팔레트)도 닫힌다. 안 닫으면 다시 열 때 떠 있다
+// 패널이 닫히면 안의 모달도 닫힌다. 안 닫으면 다시 열 때 떠 있다
 reset(); connWin.hidden = false; palette.hidden = false; setBubbleOpen(false);
-assert.equal(connWin.hidden, true, 'conn closes with panel'); assert.equal(palette.hidden, true, 'palette closes with panel');
+assert.equal(connWin.hidden, true, 'conn closes with panel');
+assert.equal(palette.hidden, true, 'palette closes with panel');
 """.replace("SOURCE", source)
         result = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_polling_serializes_requests_and_ignores_old_generation(self):
-        source = "let pollGeneration" + pet.PET_HTML.split("let pollGeneration", 1)[1].split("/* 입력창:", 1)[0]
+        source = "let pollGeneration" + pet.PET_HTML.split("let pollGeneration", 1)[1].split("/* ===== 모션 엔진", 1)[0]
         script = r"""
 const assert = require('node:assert/strict');
 let hidden = true, timerId = 0;

@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, mapper, organize, profile, scenarios, staging, storage, tact
+from . import config, detect, journal, mapper, organize, profile, scenarios, staging, storage, tact
 
 TICK = 30
 INSTALL_EVERY = 5 * 60
@@ -22,7 +22,7 @@ def _short(name, n=36):
 
 
 class ProWatch:
-    def __init__(self, runtime, downloads="~/Downloads", runner=subprocess.run, free=scenarios.free_bytes):
+    def __init__(self, runtime, downloads="~/Downloads", runner=subprocess.run, free=scenarios.free_bytes, recover=True):
         self.rt = runtime
         self.downloads = downloads
         self.runner = runner
@@ -36,7 +36,7 @@ class ProWatch:
         self._waiting = {}               # 대상 → 처음 알리려던 시각
         self._last = {"install": 0.0, "disk": 0.0, "disk_day": None}
         self._lock = threading.Lock()
-        self.recovered = self._recover()
+        self.recovered = self._recover() if recover else []   # 상태만 보는 명령(ro pet --status)은 파일을 옮기지 않는다
         runtime.nudge_handlers.update({
             "dmg_installed": self._on_installer,
             "disk_low": self._on_disk,
@@ -47,6 +47,11 @@ class ProWatch:
             "download_burst": self._on_download_burst,
             "context_switch": self._on_context_switch,
         })
+
+    def _say(self, ko, en):
+        """토스트는 네이티브 창이라 화면 번역(i18n.js)을 거치지 않는다. 화면 언어에 맞는 쪽을 보낸다."""
+        from . import pet
+        return ko if (self.rt.prefs().get("lang") or pet.default_lang()) != "en" else en
 
     def _ready(self, key, now):
         """주기 확인으로 찾은 것은 사용자가 잠깐 손을 뗄 때 알린다. 10분 넘게 바쁘면 그때는 1단계로 낸다."""
@@ -83,8 +88,9 @@ class ProWatch:
                 if not self._ready(key, now):
                     break
                 app = it["app"][:-4] if it["app"].endswith(".app") else it["app"]
-                dec, _ = self.rt.nudge("dmg_installed", f"{_short(app, 24)} 앱이 설치돼 있어요 · {_short(Path(it['path']).name)} 남음",
-                                       "설치 파일 격리", data={"path": it["path"]}, folder=self.downloads, now=now)
+                dec, _ = self.rt.nudge("dmg_installed", self._say(f"{_short(app, 24)} 앱이 설치돼 있어요 · {_short(Path(it['path']).name)} 남음",
+                                                 f"{_short(app, 24)} is installed · {_short(Path(it['path']).name)} left over"),
+                                       self._say("설치 파일 격리", "Hold installer"), data={"path": it["path"]}, folder=self.downloads, now=now)
                 if dec != tact.QUIET:
                     self._seen.add(key)
                 break                     # 한 번에 하나만
@@ -94,8 +100,9 @@ class ProWatch:
                 if key in self._seen or not self._ready(key, now):
                     continue
                 dec, _ = self.rt.nudge("archive_unpacked",
-                                       f"{_short(Path(arc['path']).name, 26)} 압축이 이미 풀려 있어요",
-                                       "압축 원본 격리", data=arc, folder=self.downloads, now=now)
+                                       self._say(f"{_short(Path(arc['path']).name, 26)} 압축이 이미 풀려 있어요",
+                                                 f"{_short(Path(arc['path']).name, 26)} is already unpacked"),
+                                       self._say("압축 원본 격리", "Hold unpacked archive"), data=arc, folder=self.downloads, now=now)
                 if dec != tact.QUIET:
                     self._seen.add(key)
                 break
@@ -105,8 +112,9 @@ class ProWatch:
                 key = ("dup", dups[0]["path"])
                 if self._ready(key, now):
                     dec, _ = self.rt.nudge("duplicate_found",
-                                           f"다운로드에 중복 사본 {len(dups)}개가 있어요",
-                                           "중복 정리 카드", data={"items": dups}, folder=self.downloads, now=now)
+                                           self._say(f"다운로드에 중복 사본 {len(dups)}개가 있어요",
+                                                     f"Duplicate copies in Downloads: {len(dups)}"),
+                                           self._say("중복 정리 카드", "Duplicate cleanup card"), data={"items": dups}, folder=self.downloads, now=now)
                     if dec != tact.QUIET:
                         for d in dups:
                             self._seen.add(("dup", d["path"]))
@@ -115,7 +123,9 @@ class ProWatch:
             self._last["disk"] = now
             free = self.free()
             if free < scenarios.DISK_LOW and self._ready("disk", now):
-                dec, _ = self.rt.nudge("disk_low", f"시동 디스크 남은 공간 {free / 1024 ** 3:.1f}GB", "정리 후보 보기",
+                dec, _ = self.rt.nudge("disk_low", self._say(f"시동 디스크 남은 공간 {free / 1024 ** 3:.1f}GB",
+                                                              f"Startup disk: {free / 1024 ** 3:.1f}GB free"),
+                                       self._say("정리 후보 보기", "See tidy candidates"),
                                        data={"free": free}, now=now)
                 if dec != tact.QUIET:
                     self._last["disk_day"] = day
@@ -127,7 +137,9 @@ class ProWatch:
             key = ("burst", burst["folder"], len(paths), int(burst["last"]))
             if key in self._seen or not self._ready(key, now):
                 continue
-            dec, _ = self.rt.nudge("download_burst", f"다운로드에 새 파일 {len(paths)}개가 들어왔어요", "정리 후보 보기",
+            dec, _ = self.rt.nudge("download_burst", self._say(f"다운로드에 새 파일 {len(paths)}개가 들어왔어요",
+                                                                  f"New files in Downloads: {len(paths)}"),
+                                   self._say("정리 후보 보기", "See tidy candidates"),
                                    data={"folder": burst["folder"], "paths": paths}, folder=burst["folder"], now=now)
             if dec != tact.QUIET:
                 self._seen.add(key)
@@ -142,8 +154,8 @@ class ProWatch:
         if not hit:
             return None
         return self.rt.nudge("context_switch",
-                             f"{hit['from']}에서 {hit['to']}(으)로 도구를 바꿨어요",
-                             "인수인계 보기", data=hit, now=now)
+                             self._say(f"{hit['from']}에서 {hit['to']}(으)로 도구를 바꿨어요", f"Switched from {hit['from']} to {hit['to']}"),
+                             self._say("인수인계 보기", "See handoff"), data=hit, now=now)
 
     def on_ax(self, ev, front_app, now=None):
         doc = ev.get("document")
@@ -158,7 +170,8 @@ class ProWatch:
             if os.path.isdir(doc):
                 hit = self.seek.on_folder(doc, now)
                 if hit:
-                    return self.rt.nudge("find_lost", f"2분 동안 폴더를 {hit['switches']}번 오가셨어요", "파일 찾기",
+                    return self.rt.nudge("find_lost", self._say(f"2분 동안 폴더를 {hit['switches']}번 오가셨어요",
+                                                              f"{hit['switches']} folder hops in 2 minutes"), self._say("파일 찾기", "Find a file"),
                                          data={}, folder=hit["last"], now=now)
             return None
         key = ("doc", doc)
@@ -166,8 +179,9 @@ class ProWatch:
             return None
         newer = scenarios.newer_version(doc)
         if newer:
-            res = self.rt.nudge("old_version", f"같은 폴더에 더 새 판이 있어요 · {_short(Path(newer).name)}",
-                                "새 판 보기", data={"path": newer}, now=now)
+            res = self.rt.nudge("old_version", self._say(f"같은 폴더에 더 새 판이 있어요 · {_short(Path(newer).name)}",
+                                          f"A newer version is in this folder · {_short(Path(newer).name)}"),
+                                self._say("새 판 보기", "Show newer version"), data={"path": newer}, now=now)
             if res and res[0] != tact.QUIET:
                 self._seen.add(key)
             return res
@@ -220,7 +234,7 @@ class ProWatch:
             return
         self.show = cid
 
-    def _build_organize_card(self, root=None, dest_root=None):
+    def _build_organize_card(self, root=None, dest_root=None, proactive=False):
         src_root = root or self.rt.organize_root
         dst_root = dest_root or self.rt.organize_dest
         plan = organize.scan(src_root, dst_root, home=self.rt.home)
@@ -232,7 +246,8 @@ class ProWatch:
             reason = (it.get("reasons") or ["분류"])[0]
             if action == "quarantine":
                 conf = 0.75 if it.get("review") else 0.95
-                items.append(staging.item("quarantine", it["path"], conf, reason, size=it.get("size")))
+                items.append(staging.item("quarantine", it["path"], conf, reason, size=it.get("size"),
+                                          kind=it.get("kind"), keep=it.get("keep"), sha=it.get("sha")))
             elif action == "move":
                 dst_p = Path(it["dest"])
                 conf = 0.75 if it.get("review") else float(it.get("confidence", 0.75))
@@ -240,12 +255,23 @@ class ProWatch:
                                           size=it.get("size"), dest_name=dst_p.name))
                 if it.get("learned_dir"):
                     roots.add(str(Path(it["learned_dir"]).resolve()))
+        if proactive:   # ro가 먼저 꺼낸 카드에는 지금 신뢰 단계에서 허용된 동작만 담는다(자리를 바꾸는 이동은 2단계부터)
+            allowed = scenarios.allowed_ops(scenarios.trust(self.rt.log_dir)[0])
+            items = [it for it in items if it["op"] in allowed]
         if not items:
             return None
-        # 허용 루트에 대상 상위 폴더가 실제 존재해야 Journal V2가 수락한다
+        # 저널은 실제로 있는 허용 루트만 받는다. 아직 없는 정리 폴더는 승인 전에 만들지 않고,
+        # 이미 있는 가장 가까운 상위 폴더를 허용 루트로 둔다(폴더는 적용할 때 저널이 만든다 → 되돌리면 함께 사라진다)
         dest_root_p = Path(plan["dest_root"])
-        dest_root_p.mkdir(parents=True, exist_ok=True)
-        return self.stage.open("organize", "manual_organize", items, sorted(roots), "파일 정리 후보", proactive=False)
+        if not dest_root_p.exists():
+            roots.discard(plan["dest_root"])
+            near = dest_root_p
+            while not near.parent.exists():
+                near = near.parent
+            # 홈 바로 아래(~/Documents)부터 없으면 홈 전체를 허용할 수 없으니 그 폴더를 허용 루트로 두고 승인한 뒤에 만든다
+            roots.add(str(near if near.parent == Path.home().resolve() else near.parent))
+        return self.stage.open("organize", "download_burst" if proactive else "manual_organize", items, sorted(roots),
+                               "파일 정리 후보", proactive=proactive)
 
     def _on_old_version(self, data, promoted=False):
         self._reveal(data["path"])
@@ -256,8 +282,13 @@ class ProWatch:
     def _on_archive(self, data, promoted=False):
         """풀린 압축 원본은 승인 없이 옮기지 않고 확인 카드(staging)를 열어 사용자가 1-클릭 승인/되돌리기 하게 한다."""
         p = Path(data["path"])
+        base = data.get("base") or detect.extracted_copy(p, p.parent.resolve())
+        if not base:   # 알린 뒤 풀린 폴더가 바뀌었다: 하나뿐인 원본일 수 있어 카드를 열지 않는다
+            self.notice = "지금 치울 만한 후보를 찾지 못했어요"
+            return
         try:
-            it = staging.item("quarantine", p, 0.95, "같은 이름의 폴더가 풀려 있음", size=p.stat().st_size)
+            it = staging.item("quarantine", p, 0.95, "압축 안 파일이 모두 풀려 있음(내용 확인)", size=p.stat().st_size,
+                              kind="extracted", keep=base)
             self.show = self.stage.open("archive", "archive_unpacked", [it], [p.parent], "압축 원본 격리")
         except (staging.StageError, OSError) as e:
             self.notice = str(e)
@@ -274,7 +305,8 @@ class ProWatch:
                 sz = p.stat().st_size
             except OSError:
                 continue
-            items.append(staging.item("quarantine", p, 0.95, "내용이 같은 중복 사본", size=sz))
+            items.append(staging.item("quarantine", p, 0.95, "내용이 같은 중복 사본", size=sz,
+                                      kind="duplicate", keep=d.get("keep"), sha=d.get("sha")))
             roots.add(str(p.parent))
         if not items:
             self.notice = "지금 치울 만한 후보를 찾지 못했어요"
@@ -288,7 +320,7 @@ class ProWatch:
         """다운로드 유입 묶음 정리: 확인 카드(staging)만 열고 승인 전에는 이동하지 않는다."""
         folder = data.get("folder") or self.downloads
         try:
-            cid = self._build_organize_card(root=folder)
+            cid = self._build_organize_card(root=folder, proactive=True)
         except staging.StageError as e:
             self.notice = str(e)
             return
@@ -354,7 +386,7 @@ class ProWatch:
             if op == "undo":
                 res = self.stage.undo(cid)
                 return {"ok": True, "restored": res["restored"], "files": res["files"], "skipped": len(res["skipped"])}
-        except (staging.StageError, ValueError, OSError) as e:
+        except (staging.StageError, journal.JournalError, ValueError, OSError) as e:
             return {"ok": False, "error": str(e)}
         return {"ok": False, "error": "알 수 없는 요청이에요."}
 
@@ -372,7 +404,8 @@ class ProWatch:
     def snapshot(self):
         cfg = config.load(self.rt.home)
         return {"card": self.show, "notice": self.notice, "ax": self.rt.ax_trusted,
-                "learning": cfg.get(profile.CONSENT) is True, "nudges": cfg.get("pro_nudges") is True}
+                "learning": cfg.get(profile.CONSENT) is True, "nudges": cfg.get("pro_nudges") is True,
+                "prewarm": cfg.get("find_prewarm") is True}
 
 
 def run_forever(watch, stop, every=TICK):

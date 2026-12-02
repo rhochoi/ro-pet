@@ -38,11 +38,17 @@ SECRET_PATTERNS = [
     "*recovery*code*", "*backup*code*", "*복구*코드*",
     "*password*", "*비밀번호*", "*비밀 번호*", "*패스워드*", "*passcode*",
     "*mnemonic*", "*니모닉*", "*시드*구문*",
+    # 열쇠 저장소·인증서 묶음·원격 접속 설정(이름만 봐도 열쇠인 것)
+    "*.jks", "*.keystore", "*.kdb", "*.kdbx", "*.p8", "*.pfx", "*.ppk", "*.ovpn", "id_dsa*", "id_ecdsa*",
+    "authorized_keys*", ".netrc", "_netrc", ".npmrc", ".pgpass", "wallet.dat", "*.wallet",
+    "service[-_]account*.json", "*api[-_ ]key*", "*apikey*", "*private[-_ ]key*", "*access[-_ ]key*",
+    "*api키*", "*api 키*", "*개인키*", "*인증키*", "*공동인증서*", "*공인인증서*", "*비번*",
 ]
 SECRET_NAMES = re.compile('|'.join(fnmatch.translate(os.path.normcase(p)) for p in SECRET_PATTERNS))
 SENSITIVE_NAME = re.compile(
     r"recovery|backup[-_ ]?codes?|mnemonic|복구\s*코드|니모닉|시드\s*구문"
-    r"|(?<![a-z])(otp|2fa|seed)(?![a-z])",
+    r"|(?<![a-z])(otp|2fa|seed)(?![a-z])"
+    r"|(?<![가-힣])암호(?!화|학|문|해)",  # 암호 모음·암호.txt (암호화폐·암호학은 아님)
     re.I,
 )
 MARKERS = {

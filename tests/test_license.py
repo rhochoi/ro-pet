@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -23,6 +24,13 @@ def make(seed=SEED, **over):
     payload = {"v": 1, "kid": "t1", "id": "lic_1", "plan": "pro", "iat": NOW, "exp": NOW + 86400}
     payload.update(over)
     return license.encode(payload, seed)
+
+
+def mac_key(home, **over):
+    """이 home(=Mac)에서 산 키."""
+    from ro import licensenet
+    licensenet.token(home)
+    return make(i=license.this_mac(home), **over)
 
 
 class Ed25519Test(unittest.TestCase):
@@ -62,21 +70,21 @@ class LicenseParseTest(unittest.TestCase):
         head, body, sig = good.split(".")
         forged = license._b64e(b'{"v":1,"kid":"t1","plan":"pro","exp":9999999999}')
         cases = {
-            "expired": (make(exp=NOW - 1), "만료"),
-            "expires now": (make(exp=NOW), "만료"),
-            "other signer": (make(seed=OTHER), "서명"),
-            "unknown kid": (make(kid="zz"), "알지 못하는"),
-            "tampered body": (f"{head}.{forged}.{sig}", "서명"),
-            "wrong plan": (make(plan="team"), "내용"),
-            "bool exp": (make(exp=True), "내용"),
-            "string exp": (make(exp="9999999999"), "내용"),
-            "version": (make(v=2), "버전"),
-            "prefix": ("RO2." + body + "." + sig, "아닙니다"),
-            "parts": ("RO1." + body, "아닙니다"),
+            "expired": (make(exp=NOW - 1), "끝났어요"),
+            "expires now": (make(exp=NOW), "끝났어요"),
+            "other signer": (make(seed=OTHER), "(서명)"),
+            "unknown kid": (make(kid="zz"), "(서명 키)"),
+            "tampered body": (f"{head}.{forged}.{sig}", "(서명)"),
+            "wrong plan": (make(plan="team"), "(내용)"),
+            "bool exp": (make(exp=True), "(내용)"),
+            "string exp": (make(exp="9999999999"), "(내용)"),
+            "version": (make(v=2), "(버전)"),
+            "prefix": ("RO2." + body + "." + sig, "(종류)"),
+            "parts": ("RO1." + body, "(종류)"),
             "empty": ("", "비어"),
-            "garbage b64": ("RO1.!!!.???", "형식"),
-            "not json": (f"RO1.{license._b64e(b'nope')}.{sig}", "형식"),
-            "too long": ("RO1." + "a" * 3000 + ".b", "깁니다"),
+            "garbage b64": ("RO1.!!!.???", "(형식)"),
+            "not json": (f"RO1.{license._b64e(b'nope')}.{sig}", "(형식)"),
+            "too long": ("RO1." + "a" * 3000 + ".b", "(길이)"),
         }
         for name, (key, word) in cases.items():
             with self.subTest(name), self.assertRaises(license.LicenseError) as ctx:
@@ -161,6 +169,79 @@ class EditionSourceTest(unittest.TestCase):
         self.assertFalse([o for o in harden.network_offenders() if "license" in o or "_ed25519" in o])
 
 
+class OneMacTest(unittest.TestCase):
+    """pro는 산 Mac 한 대에서만(사용자 결정 2026-11-25): 파일을 통째로 복사해도 다른 Mac에서는 켜지지 않는다."""
+
+    def setUp(self):
+        from ro import licensenet
+        self.net = licensenet
+        self.home = tempfile.mkdtemp()
+        p = mock.patch.object(license, "PUBLIC_KEYS", {"t1": PUB})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def other_mac(self):
+        return mock.patch.object(license, "_host", lambda: b"another-mac-hardware")
+
+    def test_copied_home_does_not_turn_on_and_original_still_works(self):
+        license.save(mac_key(self.home), self.home, now=NOW)
+        self.assertEqual(license.edition(self.home, NOW), "pro")
+        before = {f: (Path(self.home) / f).read_bytes() for f in ("license", "install-token")}
+        with self.other_mac():
+            st = license.status(self.home, NOW)
+            self.assertEqual((license.edition(self.home, NOW), st["state"]), ("mini", "invalid"))
+            self.assertIn("다른 Mac", st["message"])
+            self.assertIsNone(license.this_mac(self.home))
+            self.assertFalse(self.net.due(self.home, NOW))    # 산 Mac의 설치 ID로 연락하지도 않는다
+        self.assertEqual(before, {f: (Path(self.home) / f).read_bytes() for f in before})   # 보는 것만으로 바꾸지 않는다
+        self.assertEqual(license.edition(self.home, NOW), "pro")
+
+    def test_other_macs_key_is_not_saved(self):
+        with tempfile.TemporaryDirectory() as other:
+            self.net.token(self.home)
+            key = mac_key(other)
+            with self.assertRaises(license.LicenseError):
+                license.save(key, self.home, now=NOW)
+            self.assertFalse(self.net.sync(self.home, NOW, fetch=lambda h: key))
+            self.assertFalse((Path(self.home) / "license").exists())
+
+    def test_buying_again_on_the_other_mac_gets_a_new_token(self):
+        t = self.net.token(self.home)
+        self.assertEqual(self.net.token(self.home), t)
+        with self.other_mac():
+            self.assertNotEqual(self.net.token(self.home), t)
+
+    def test_hardware_id_is_neither_stored_nor_sent(self):
+        with mock.patch.object(license, "_host", lambda: b"HWSECRETHWSECRET"):
+            url, sent = self.net.buy_url("yearly", self.home), []
+            self.net.fetch(self.home, post=lambda u, b, t: sent.append((u, b)) or (404, b""))
+            blob = url + repr(sent) + "".join(p.read_text() for p in Path(self.home).iterdir())
+        self.assertNotIn("HWSECRET", blob)
+        self.assertNotIn(b"HWSECRET".hex(), blob)
+        self.assertNotIn(license._mac_tag(self.net.token(self.home)), url + repr(sent))   # 확인용 꼬리표도 보내지 않는다
+
+    def test_buyers_from_before_are_not_locked_out(self):
+        old = "A" * 43
+        (Path(self.home) / "install-token").write_text(old + "\n")   # 꼬리표 없는 예전 설치 토큰
+        license.save(make(), self.home, now=NOW)                        # i 없는 예전 키
+        self.assertEqual(license.edition(self.home, NOW), "pro")
+        self.assertEqual(self.net.token(self.home), old)                # 같은 토큰을 이 Mac에 묶는다
+        with self.other_mac():
+            self.assertIsNone(license.install_token(self.home))
+
+    def test_lapsed_pro_is_still_looked_up_but_unbought_mac_is_not(self):
+        now = time.time()
+        license.save(make(exp=int(now) - 5), self.home, now=now - 99)        # 끝난 예전 키(i 없음), 여기서 산 적 없음
+        self.assertFalse(self.net.due(self.home, now))
+        license.save(mac_key(self.home, exp=int(now) - 5), self.home, now=now - 99)
+        self.assertTrue(self.net.due(self.home, now))
+
+    def test_damaged_token_is_not_trusted(self):
+        for bad in ("", "short", "A" * 43 + "\nforged\n"):
+            (Path(self.home) / "install-token").write_text(bad)
+            self.assertIsNone(license.this_mac(self.home), bad)
+
+
 class LicenseToolTest(unittest.TestCase):
     def run_tool(self, *args):
         return subprocess.run([sys.executable, str(ROOT / "scripts/license-tool.py"), *args],
@@ -176,9 +257,11 @@ class LicenseToolTest(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(seed.stat().st_mode), 0o600)
             self.assertNotIn(seed.read_text().strip(), r.stdout + r.stderr)  # 개인 시드는 출력하지 않는다
             self.assertNotEqual(self.run_tool("keygen", "--out", str(seed)).returncode, 0)  # 덮어쓰기 거부
-            r = self.run_tool("issue", "--secret", str(seed), "--kid", "k1", "--id", "x", "--days", "30")
+            r = self.run_tool("issue", "--secret", str(seed), "--kid", "k1", "--id", "x", "--mac", "ab" * 32, "--days", "30")
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(license.parse(r.stdout.strip(), keys={"k1": pub})["id"], "x")
+            p = license.parse(r.stdout.strip(), keys={"k1": pub})
+            self.assertEqual((p["id"], p["i"]), ("x", "ab" * 32))     # 손으로 발급해도 한 Mac에 묶인다
+            self.assertNotEqual(self.run_tool("issue", "--secret", str(seed), "--kid", "k1", "--id", "x", "--mac", "nope", "--days", "30").returncode, 0)
         r = self.run_tool("keygen", "--out", str(ROOT / "seed-should-not-exist"))
         self.assertNotEqual(r.returncode, 0)
         self.assertFalse((ROOT / "seed-should-not-exist").exists())
@@ -190,7 +273,7 @@ class LicenseToolTest(unittest.TestCase):
             seed = Path(d) / "seed"
             self.assertEqual(self.run_tool("keygen", "--out", str(seed)).returncode, 0)
             for args in (["--days", "0"], ["--days", "-3"], ["--until", "2026-13-45"], ["--until", "2000-01-01"]):
-                r = self.run_tool("issue", "--secret", str(seed), "--kid", "k1", "--id", "x", *args)
+                r = self.run_tool("issue", "--secret", str(seed), "--kid", "k1", "--id", "x", "--mac", "ab" * 32, *args)
                 self.assertNotEqual(r.returncode, 0, args)
                 self.assertNotIn("Traceback", r.stderr, args)
                 self.assertTrue(r.stderr.strip(), args)
@@ -215,8 +298,9 @@ class PetLicenseApiTest(unittest.TestCase):
         import json
         import urllib.error
         import urllib.request
-        from ro import pet
+        from ro import licensenet, pet
         self.json, self.urlerror, self.urlreq, self.pet = json, urllib.error, urllib.request, pet
+        self.net = licensenet
         p = mock.patch.object(license, "PUBLIC_KEYS", {"t1": PUB})
         p.start()
         self.addCleanup(p.stop)
@@ -242,16 +326,47 @@ class PetLicenseApiTest(unittest.TestCase):
     def test_status_only_and_key_actions_are_gone(self):
         code, raw = self.post("/api/license", {"action": "status"})
         self.assertEqual((code, self.json.loads(raw)["state"]), (200, "none"))
-        for act in ("set", "remove", "wipe"):
+        for act in ("set", "save", "remove", "wipe"):
             self.assertEqual(self.post("/api/license", {"action": act, "key": make()})[0], 400)
         self.assertFalse((Path(self.home) / "license").exists())
+
+    def test_screens_never_mention_a_license_key(self):
+        """2026-11-25 사용자 결정: 라이선스 키는 사용자 눈앞에 없다. pro는 산 Mac 한 대에서만."""
+        html, js, i18n = ((ROOT / "ro/pet_ui" / f).read_text(encoding="utf-8") for f in ("pet.html", "pet.js", "i18n.js"))
+        for text in (html, js, i18n):
+            self.assertNotRegex(text, r"[Ll]icense key|Paste (the |a )?key|Save key|Remove key|>License<|Manage license|my key|All your personal Macs")
+        # (결제 화면의 "For this Mac only" 문구는 상태창에서 결제 화면을 뺀 뒤 없다. 호스트 쪽 문구는 아래에서 확인)
+        swift = (ROOT / "ro/pet_mac.swift").read_text(encoding="utf-8")
+        self.assertIn("on this Mac only", swift)
+        panel = swift.split("final class FloatingPetPanel", 1)[1].split("\n}", 1)[0]
+        self.assertIn('"v": "paste:"', panel)   # 편집 메뉴가 없어 이 이음이 없으면 모든 입력칸에서 ⌘V가 안 된다
+        self.assertIn("super.performKeyEquivalent(with: event) { return true }", panel)
+
+    def test_check_contacts_only_when_bought_here_and_auto_off_needs_a_press(self):
+        calls = []
+        post = lambda *a: calls.append(a) or (404, b"")
+        with mock.patch.object(self.net.fetch, "__defaults__", (None, 10, post)), \
+                mock.patch.dict(os.environ, {"RO_LICENSE_ISSUER": "https://issuer.test"}):
+            check = lambda **k: self.json.loads(self.post("/api/license", {"action": "check", **k})[1])
+            self.assertFalse(check(manual=True)["bought"])
+            self.assertEqual(calls, [])                       # 여기서 산 적이 없으면 눌러도 연락하지 않는다
+            self.assertFalse((Path(self.home) / "install-token").exists())
+            self.net.token(self.home)
+            self.assertTrue(check()["bought"])
+            self.assertEqual(len(calls), 1)
+            self.net.auto(False, self.home)
+            check(), check(manual="yes")
+            self.assertEqual(len(calls), 1)                   # 끄면 스스로는 연락하지 않는다
+            check(manual=True)
+            self.assertEqual(len(calls), 2)                   # 사용자가 누르면 확인한다
+        # 상태창의 결제 화면이 사라져 JS 쪽 호출 검사는 뺐다(2026-12-01). 서버 동작은 위에서 그대로 검증한다
 
     def test_mini_still_locks_pro_routes(self):
         self.assertEqual(self.post("/api/recall", {"question": "x"})[0], 403)
 
     def test_restart_reexecs_same_command(self):
         with mock.patch.object(self.pet.os, "execv") as ex, mock.patch.object(sys, "argv", ["/x/ro/__main__.py", "pet"]):
-            self.pet._restart_self()
+            self.pet._restart_self(log_dir=tempfile.mkdtemp())  # 실제 ~/.ro/log에 쓰지 않는다(감사 FB-13)
         ex.assert_called_once_with(sys.executable, [sys.executable, "-m", "ro", "pet"])
 
     def test_host_and_page_wiring(self):
@@ -311,16 +426,22 @@ class LicenseNetTest(unittest.TestCase):
             self.net.buy_url("lifetime", self.home)
 
     def test_contact_only_while_pending_or_once_a_day_on_pro_and_never_when_off(self):
-        self.assertFalse(self.net.due(self.home, NOW, "mini"))             # 사지도 않았으면 연락 없음
-        self.assertTrue(self.net.due(self.home, NOW, "pro"))               # pro면 하루 한 번
+        self.assertFalse(self.net.due(self.home, NOW))                     # 사지도 않았으면 연락 없음
+        self.assertFalse((Path(self.home) / "install-token").exists())     # 묻는 것만으로 설치 ID를 만들지 않는다
+        self.net.token(self.home)
+        self.assertFalse(self.net.due(self.home, NOW))                     # 결제를 시작만 하고 pro였던 적이 없음
+        license.save(mac_key(self.home, exp=NOW + 9 * 86400), self.home, now=NOW)
+        self.assertTrue(self.net.due(self.home, NOW))                      # 이 Mac에서 산 pro면 하루 한 번
         self.net.sync(self.home, NOW, fetch=lambda h: None)
-        self.assertFalse(self.net.due(self.home, NOW + 3600, "pro"))
-        self.assertTrue(self.net.due(self.home, NOW + 86400, "pro"))
+        self.assertFalse(self.net.due(self.home, NOW + 3600))
+        self.assertTrue(self.net.due(self.home, NOW + 86400))
+        self.assertTrue(self.net.due(self.home, NOW + 38 * 86400))         # 오래 꺼 둬 끝난 뒤에도 30일은 갱신을 다시 찾는다
+        self.assertFalse(self.net.due(self.home, NOW + 40 * 86400))
         self.net.buy_url("monthly", self.home, now=NOW + 10)
-        self.assertTrue(self.net.due(self.home, NOW + 20, "mini"))         # 구매 대기: 15초마다
-        self.assertFalse(self.net.due(self.home, NOW + 11, "mini"))
+        self.assertTrue(self.net.due(self.home, NOW + 20))         # 구매 대기: 15초마다
+        self.assertFalse(self.net.due(self.home, NOW + 11))
         self.net.auto(False, self.home)
-        self.assertFalse(self.net.due(self.home, NOW + 86400 * 2, "pro"))  # 끄면 연락하지 않는다
+        self.assertFalse(self.net.due(self.home, NOW + 86400 * 2))  # 끄면 연락하지 않는다
         self.net.auto(True, self.home)
         with mock.patch.dict(os.environ, {"RO_LICENSE_ISSUER": ""}), mock.patch.object(self.net, "ISSUER", ""):
             self.assertFalse(self.net.active(self.home))                   # 발급기 주소가 없으면 꺼진 것과 같다
@@ -375,9 +496,9 @@ class LicenseNetTest(unittest.TestCase):
             (sub / "licensenet.py").write_text("import socket\n")   # 허용은 ro 바로 아래 그 파일 하나뿐
             self.assertTrue(harden.network_offenders(d))
 
-    def test_get_pro_menu_is_wired(self):
+    def test_get_pro_menu_is_gone_but_the_purchase_handlers_remain(self):
         swift = (ROOT / "ro/pet_mac.swift").read_text(encoding="utf-8")
-        self.assertIn("#selector(openGetPro)", swift)
+        self.assertNotIn('NSMenuItem(title: L("Get pro…")', swift)   # 무료 상태창엔 결제 진입점이 없다(2026-12-01)
         self.assertIn('licenseCall(["action": "buy", "plan": plan])', swift)
         self.assertIn('url.scheme == "https"', swift)
         self.assertIn('L("Turn pro on automatically after I pay")', swift)          # 끄는 자리가 화면에 있다

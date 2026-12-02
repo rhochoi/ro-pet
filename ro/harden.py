@@ -10,7 +10,6 @@ import re
 import stat
 import tempfile
 from pathlib import Path
-from unittest import mock
 
 from . import log, mapper, organize, pet, tidy
 
@@ -92,7 +91,8 @@ def audit(home=HOME, fix=False):
                     fixed.append(str(path))
                 except OSError as ex:
                     findings.append(f"권한 수정 실패({ex.strerror or ex}): {path}")
-        if not is_dir and path.suffix in (".json", ".jsonl"):  # .db·.db-wal 등은 권한만 본다
+        # 인수인계 글(.md)은 밖으로 나갈 문서라 함께 본다. .db·.db-wal 등은 권한만 본다
+        if not is_dir and (path.suffix in (".json", ".jsonl") or path.suffix == ".md" and path.parent.name == "handoff"):
             try:
                 secret, bad = _scan_text(path, st)
             except OSError:
@@ -167,6 +167,8 @@ def license_net_scoped(path=Path(__file__).parent / "licensenet.py"):
 
 
 def _checks():
+    from unittest import mock   # 검사할 때만 쓴다: 맨 위에 두면 모든 ro 명령이 asyncio까지 불러온다(PERF-DESIGN P6)
+
     def no_network():
         return not network_offenders()
 
@@ -191,7 +193,6 @@ def _checks():
                 and "hunter2" not in json.dumps(data)
 
     def tidy_is_reversible():
-        from unittest import mock
         with tempfile.TemporaryDirectory() as h:
             t = Path(h).resolve()
             root = t / "home" / "D"
@@ -454,17 +455,17 @@ def _checks():
                 and walked == {"local.pdf"} and not copied
 
     def pro_nudges_are_tactful():
-        # ro pro 토스트: 포커스를 뺏지 않고(makeKey 없음), 질문·재촉 문구를 거부하며, mini에서는 센서·토스트가 없다
+        # 먼저 다가가기: 포커스를 뺏지 않고(makeKey 없음), 질문·재촉 문구를 거부하며, 동의 전에는 센서·토스트가 없다
         src = (Path(__file__).parent / "pet_mac.swift").read_text(encoding="utf-8")
         body = src.split("private func showNudge", 1)[1].split("private func closeNudge", 1)[0]
         panel = src.split("final class NudgePanel", 1)[1].split("\n}", 1)[0]
         static_ok = "makeKey" not in body and "activate(" not in body and "orderFrontRegardless" in body \
             and "canBecomeKey: Bool { false }" in panel and "proArg && !miniArg" in src \
-            and "if proSensor {" in src
+            and 'case "sensor":' in src
         with tempfile.TemporaryDirectory() as h:
             kw = dict(home=str(Path(h) / "ro"), log_dir=str(Path(h) / "log"), map_path=str(Path(h) / "m.json"))
             mini = pet.PetRuntime(edition="mini", **kw)
-            mini_ok = mini.tact is None and mini.nudge("disk_low", "남은 공간 9GB", "보기") == ("quiet", None) \
+            mini_ok = mini.nudge("disk_low", "남은 공간 9GB", "보기") == ("quiet", None) \
                 and not mini.on_host_line('{"type": "front", "app": "Finder"}')
             pro = pet.PetRuntime(edition="pro", **kw)
             try:
@@ -476,22 +477,23 @@ def _checks():
         return static_ok and mini_ok and refused and quiet_before_consent
 
     def pro_learning_is_consented_and_nameless():
-        # 원칙 6: 동의 전·mini에서는 배우지 않고(DB도 없음), 배운 것에 이름·경로가 없으며, 외부 AI에는 번호만 간다
-        from . import engines, profile
+        # 원칙 6: 에디션 무관 첫 실행 동의 전에는 배우지 않고(DB도 없음), 배운 것에 이름·경로가 없으며, 외부 AI에는 번호만 간다
+        from . import engines, moment, profile
         with tempfile.TemporaryDirectory() as h:
             ro, folder = Path(h) / "ro", Path(h) / "Docs" / "연봉계약"
             folder.mkdir(parents=True)
             with mock.patch.dict(os.environ, {"RO_EDITION": "mini"}):
-                profile.set_consent(ro)
-                mini_quiet = not profile.observe_quiet("ext_home", ".pdf", folder, home=ro)
-            mini_quiet = mini_quiet and not profile.db_path(ro).exists()
-            profile.set_consent(ro, False)
+                before_consent = not profile.observe_quiet("ext_home", ".pdf", folder, home=ro) \
+                    and not profile.db_path(ro).exists()
+                moment.answer(False, ro, str(Path(h) / "log"))
+                after_decline = not profile.observe_quiet("ext_home", ".pdf", folder, home=ro) \
+                    and not profile.db_path(ro).exists()
             try:
                 profile.observe("ext_home", ".pdf", folder, home=ro)
                 consent_needed = False
             except profile.NotAllowed:
                 consent_needed = True
-            profile.set_consent(ro)
+            moment.answer(True, ro, str(Path(h) / "log"))
             profile.observe("ext_home", ".pdf", folder, home=ro)
             nameless = "연봉".encode() not in profile.db_path(ro).read_bytes()
             f = folder / "김철수_연봉.pdf"
@@ -503,7 +505,7 @@ def _checks():
                 guarded = False
             except ValueError:
                 guarded = True
-        return mini_quiet and consent_needed and nameless and anon and guarded
+        return before_consent and after_decline and consent_needed and nameless and anon and guarded
 
     def pro_stage_needs_approval():
         # C안 카드: 승인·고른 항목 없이는 안 옮기고, 메타만 본 항목은 확신 0.75 이하(기본 해제), 신뢰가 낮으면 구조 변경 카드 없음
@@ -554,6 +556,269 @@ def _checks():
                 held = st.apply(cid, [1], approve=True)["skipped"][0][1] == "방금 바뀜" and fresh.exists()
         return recovered and held
 
+    def outgoing_text_is_masked():
+        # 밖으로 나갈 글(갈아타기)에서 흔한 비밀값·개인정보가 하나도 남지 않고, 평범한 문장은 건드리지 않는다.
+        # 가짜 값은 조립한다(이 파일이 비밀 검사에 걸리지 않게). 자른 경계에 걸린 조각도 본다
+        from . import handoff
+
+        def r(c, n):
+            return c * n
+        secret = ["sk-" + r("A", 24), "glpat-" + r("x", 20), "hf_" + r("y", 30), "npm_" + r("z", 36), "ya29." + r("a", 30),
+                  "ASIA" + r("B", 16), "hooks.slack" + ".com/services/T00/B00/" + r("c", 24), "123456789:AA" + r("t", 33),
+                  "RO1." + r("a", 40) + "." + r("b", 86), "SG." + r("a", 22) + "." + r("b", 43), "shpat_" + r("a", 32),
+                  "41111111" + "11111111", "900101-1234567", "010-1234-5678", "a@b.com"]
+        said = {"password is hunter2": "hunter2", "내 비번 hunter3": "hunter3", "비밀번호는 hunter2!": "hunter2",
+                "DB_PASS=topsecret": "topsecret", "curl -u user:pw123 x": "pw123", "계좌 110-123-456789": "110-123",
+                "여권번호 M12345678": "M12345678", "AccountKey=" + r("k", 30): r("k", 30)}
+        clean = ["token is valid", "비밀번호는 어떻게 바꾸나요", "비번 변경 화면을 고쳐줘", "python -u script.py:12",
+                 "주문번호 1234567890123", "password is required", "uuid 11111111-2222-3333-4444-555555555555"]
+        return not any(s in handoff._mask(f"앞 {s} 뒤") for s in secret) \
+            and not any(v in handoff._mask(k) for k, v in said.items()) \
+            and all(handoff._mask(c) == c for c in clean) and "900101" not in handoff._title("가" * 52 + " 900101-1234567")
+
+    def secret_files_stay_out():
+        # 비밀번호·열쇠 파일은 찾기 결과에도 정리안에도 나오지 않는다. 비슷한 이름의 문서는 막지 않는다
+        from . import find
+        hide = ["passwords.txt", "암호 모음.txt", "내 비번.txt", "id_rsa", "authorized_keys", "keystore.jks", "vault.kdbx",
+                "my_api_key.json", "server.pem", "recovery-codes.txt", "AuthKey.p8", "private-key.txt", "공동인증서.zip"]
+        show = ["암호화폐 보고서.txt", "열쇠고리 주문.txt", "keynote 메모.txt"]
+        with tempfile.TemporaryDirectory() as h:
+            t = Path(h).resolve()
+            root = t / "home" / "Downloads"
+            root.mkdir(parents=True)
+            for n in hide + show:
+                (root / n).write_text("x" + n)
+                os.utime(root / n, (1, 1))
+            with mock.patch("pathlib.Path.home", return_value=t / "home"):
+                planned = {Path(i["path"]).name for i in
+                           organize.scan(root, t / "home" / "Documents", extractor=lambda ps: {})["items"]}
+            listed = {p.name for p in find._candidates([root])}
+        return not (listed | planned) & set(hide) and set(show) <= listed & planned
+
+    def names_cannot_drive_terminal():
+        # 파일 이름 속 줄바꿈·ESC·글자 방향 바꾸기는 터미널에서 작동하지 않는다(데이터는 지시가 아니다)
+        bad = "a\n\x1b[31mb\u202egpj.txt"
+        it = {"id": "1", "path": f"/x/{bad}", "dest": f"/y/{bad}", "size": 1, "category": "문서", "review": False,
+              "edited": False, "confidence": 0.9, "reasons": [bad], "tags": [], "action": "move", "kind": "classified"}
+        text = organize.show({"items": [it, {**it, "action": "quarantine", "kind": "duplicate"}], "dest_root": "/y"})
+        from .findeval import display_path
+        return not any(c in text + display_path(f"/x/{bad}") for c in "\x1b\u202e") and "a\n" not in text
+
+    def guard_asks():
+        # 흔한 감싸기(괄호·if·sudo -u·bash -lc·eval)로 돌려 쓴 지우기 명령을 묻고, 평범한 명령은 묻지 않는다
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("ro_guard_eval", Path(__file__).parent / "hooks" / "ro_guard.py")
+        g = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(g)
+        ask = ["rm -rf ~/x", "(rm -rf ~/x)", "{ rm -rf ~/x; }", "if true; then rm -rf ~/x; fi", "sleep 1 & rm -rf ~/x",
+               "sudo -u root rm -rf ~/x", "env -i rm -rf ~/x", "ls | xargs -0 rm -rf", 'bash -lc "rm -rf ~/x"',
+               'eval "rm -rf ~/x"', "timeout 5 rm -rf ~/x", "git push -fu origin main", "git push origin :main",
+               "git branch -D x", "git stash clear", "rm -rf ~/Documents/build", "rsync -a --delete a/ b/",
+               "case a in a) rm -rf ~/x;; esac", "f() { rm -rf ~/x; }; f", "cat <(rm -rf ~/x)"]
+        fine = ["rm -rf node_modules", 'echo "rm -rf ~/x"', "diskutil list", "git restore --staged .", "git push -u origin x",
+                "git clean -n", "ls 2>&1", "sudo -u root ls", "git branch -d x"]
+        return all(g._scan(c) for c in ask) and not any(g._scan(c) for c in fine)
+
+    def cards_show_what_they_do():
+        # 확인 카드: 승인 전에는 폴더도 만들지 않고, ro가 먼저 꺼낸 카드는 신뢰 전 이동을 담지 않으며,
+        # 카드를 연 뒤 바뀐 파일은 옮기지 않고, 이름만 같은 폴더를 '풀린 압축'이라 하지 않는다
+        import zipfile
+        from . import scenarios, staging
+        with tempfile.TemporaryDirectory() as h:
+            home = Path(h).resolve()
+            dl, dest = home / "Downloads", home / "Documents" / "정리됨"
+            (dl / "project").mkdir(parents=True)
+            (dl / "project" / "other.txt").write_text("다른 파일")
+            with zipfile.ZipFile(dl / "project.zip", "w") as zf:
+                zf.writestr("only-copy.txt", "하나뿐인 원본")
+            for n in ("a.txt", "b.txt", "메모.txt"):
+                (dl / n).write_text("같은 내용" if n != "메모.txt" else "x")
+            for p in dl.iterdir():
+                if p.is_file():
+                    os.utime(p, (1_700_000_000,) * 2)
+            with mock.patch("pathlib.Path.home", return_value=home):
+                honest = not scenarios.unpacked_archives(dl)
+                rt = pet.PetRuntime(home=str(home / ".ro"), log_dir=str(home / "log"), edition="pro")
+                rt.organize_root, rt.organize_dest = dl, dest
+                rt.pro._on_download_burst({"folder": str(dl)})
+                view = rt.pro.stage.view(rt.pro.show)
+                burst_ok = not dest.exists() and {i["op"] for i in view["items"]} == {"quarantine"}
+                st = rt.pro.stage
+                cid = st.open("x", "x", [staging.item("quarantine", dl / "메모.txt", 0.95, "x")], [dl], "x")
+                (dl / "메모.txt").write_text("사용자가 고침")
+                os.utime(dl / "메모.txt", (1_700_000_000,) * 2)
+                held = st.apply(cid, [1], approve=True)["moved"] == [] and (dl / "메모.txt").exists()
+        return honest and burst_ok and held
+
+    def moved_files_stay_reachable():
+        # 카드로 격리한 것은 카드가 닫히고 ro를 다시 켜도 되돌릴 수 있고, 자리가 막혀 못 돌린 것은 비운 뒤 다시 된다.
+        # 상태만 보는 명령은 아무것도 옮기지 않는다
+        from . import journal, staging
+        with tempfile.TemporaryDirectory() as h:
+            home = Path(h).resolve()
+            dl, ro = home / "Downloads", home / ".ro"
+            dl.mkdir()
+            f, m = dl / "a.dmg", dl / "m.dmg"
+            for p in (f, m):
+                p.write_text("x" + p.name)
+                os.utime(p, (1_700_000_000,) * 2)
+            with mock.patch("pathlib.Path.home", return_value=home):
+                st = staging.Stage(ro, str(home / "log"), runner=lambda *a, **k: None)
+                cid = st.open("x", "x", [staging.item("quarantine", f, 0.95, "x")], [dl], "x")
+                st.apply(cid, [1], approve=True)
+                listed = [g["present"] for g in organize.trash_batches(ro)] == [1]   # 카드 없이도 보인다
+                f.write_text("막음")
+                first = organize.undo(home=ro, log_dir=str(home / "log"))[1]
+                f.unlink()
+                second = organize.undo(home=ro, log_dir=str(home / "log"))[1]
+                back = not first and len(second) == 1 and f.read_text() == "xa.dmg"
+                b = journal.Batch("t", [dl], ro).__enter__()
+                b.move(m, dl / "moved.dmg")
+                pet.PetRuntime(home=str(ro), log_dir=str(home / "log"), edition="pro", recover=False).snapshot()
+                readonly = not m.exists()
+        return listed and back and readonly
+
+    def names_keep_their_dates():
+        # 이름 속 달을 날로 쪼개 이름과 날짜를 망가뜨리지 않는다
+        import datetime
+        today, st = datetime.date(2026, 11, 25), os.stat(__file__)
+        want = {"2026년 11월 보고서": ("2026-11-01", "보고서"), "2025년 12월 회의": ("2025-12-01", "회의"),
+                "2026_11_영수증": ("2026-11-01", "영수증"), "20261102 영수증": ("2026-11-02", "영수증"),
+                "2026년 11월 3주차": ("2026-11-01", "3주차")}
+        return all((organize.pick_date(Path(n + ".txt"), st, "문서", today=today)[0].isoformat(), organize.clean_title(n)) == w
+                   for n, w in want.items())
+
+    def activity_forgets_and_fails_closed():
+        # 활동 기록: 끈 뒤에도 7일 지난 것은 지우고(수정 시각이 새것이어도), 시크릿인지 모르는 창은 남기지 않는다
+        import time
+        from . import activity, engines
+
+        def tab(mode):
+            return lambda args, **kw: mock.Mock(returncode=0, stdout=f"{mode}\nhttps:" + "//claude.ai/c\n제목\n", stderr="")
+        with tempfile.TemporaryDirectory() as h, mock.patch.object(engines, "HOME", h):
+            d = Path(h) / ".ro" / "activity"
+            d.mkdir(parents=True)
+            now = time.time()
+            old, new = (d / (time.strftime("%Y-%m-%d", time.localtime(now - x * 86400)) + ".jsonl") for x in (9, 1))
+            old.write_text("{}\n")
+            new.write_text("{}\n")
+            activity.turn_off()
+            rec = activity.Recorder(interval=0.01)
+            rec.stop.set()
+            rec.run()
+            kept = not old.exists() and new.exists()
+        closed = activity.browser_tab("Google Chrome", tab("normal")) and not any(
+            activity.browser_tab(a, tab(m)) for a, m in (("Google Chrome", "incognito"), ("Arc", "unknown"), ("Safari", "normal")))
+        return kept and bool(closed) and all(map(activity.excluded, ("KeePassXC", "Proton Pass", "WeChat", "Thunderbird")))
+
+    def dropped_secrets_not_logged():
+        # 끌어 놓은 비밀 파일·여러 줄 개인 키·주민·카드번호는 기록에 남지 않는다
+        from . import records
+        pem = "-----BE" + "GIN RSA PRIV" + "ATE KEY-----\nMIIbodycanary\n-----EN" + "D RSA PRIV" + "ATE KEY-----"
+        with tempfile.TemporaryDirectory() as d:
+            for kind, name, text in (("file", "비밀번호.txt", "pwcanary"), ("file", "id_rsa", "rsacanary"), ("file", "메모.txt", pem),
+                                     ("text", "", "주민 900101-1234567 카드 41111111" + "11111111 계좌 110-123-456789")):
+                records.capture(kind, name, text, 1, [], log_dir=d)
+            ok = records.capture("text", "", "주문번호 1234567890123 회의 3시", 1, [], log_dir=d)["ok"]
+            raw = "".join(p.read_text() for p in Path(d).glob("*.jsonl"))
+        return ok and "1234567890123" in raw and not any(
+            w in raw for w in ("pwcanary", "rsacanary", "MIIbodycanary", "900101-1234567", "4111111111111111", "110-123"))
+
+    def looking_changes_nothing_midway():
+        # 옮기는 도중 다른 쪽이 보거나 되돌려도 예약 자리·진행 중 배치를 건드리지 않고, 끝나면 그때 되돌린다
+        from . import fsguard as fg, journal
+        with tempfile.TemporaryDirectory() as h:
+            home = Path(h).resolve()
+            dl, ro = home / "Downloads", home / ".ro"
+            dl.mkdir()
+            (dl / "a").write_text("A")
+            (dl / "c").write_text("C")
+            with mock.patch("pathlib.Path.home", return_value=home):
+                with journal.Batch("t", [dl], ro) as b:
+                    b.move(dl / "c", dl / "d")
+                    journal._write(ro, {"batch": b.id, "seq": 9, "op": "move", "src": str(dl / "a"), "dst": str(dl / "b"),
+                                        "state": "intent"})
+                    fg.reserve(dl / "b")
+                    organize.trash_batches(ro)
+                    kept = (dl / "b").exists()
+                    try:
+                        organize.undo(home=ro, log_dir=str(home / "l"))
+                        blocked = False
+                    except ValueError:
+                        blocked = (dl / "d").exists()
+                organize.undo(home=ro, log_dir=str(home / "l"))
+            return kept and blocked and (dl / "c").read_text() == "C"
+
+    def two_hands_cannot_tangle():
+        # 같은 정리안을 두 프로세스가 동시에 적용해도 되돌리면 전부 제자리다
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as h:
+            home = Path(h).resolve()
+            dl = home / "Downloads"
+            dl.mkdir()
+            for n in range(12):
+                (dl / f"문서{n}.txt").write_text(f"c{n}")
+                os.utime(dl / f"문서{n}.txt", (1_700_000_000,) * 2)
+            before = {p.name: p.read_bytes() for p in dl.iterdir()}
+            env = {**os.environ, "HOME": str(home), "RO_EDITION": "mini", "PYTHONPATH": str(Path(__file__).parent.parent)}
+            env.pop("RO_HOME", None)
+            code = "from ro import organize as o\no.apply([i['id'] for i in o.load_plan()['items']])"
+            subprocess.run([sys.executable, "-c", "from ro import organize as o\no.save_plan(o.scan(extractor=lambda p: {}))"],
+                           env=env, timeout=60, capture_output=True)
+            ps = [subprocess.Popen([sys.executable, "-c", code], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                  for _ in range(3)]
+            for p in ps:
+                p.wait(timeout=60)
+            moved = not list(dl.iterdir())
+            subprocess.run([sys.executable, "-c", "from ro import organize as o\no.undo()"], env=env, timeout=60, capture_output=True)
+            return moved and {p.name: p.read_bytes() for p in dl.iterdir()} == before
+
+    def connect_all_or_nothing():
+        # 모양이 다른 settings.json은 계획 단계에서 거르고 손대지 않는다. 되돌리면 설정 내용은 처음과 같다
+        from . import engines
+        with tempfile.TemporaryDirectory() as h, mock.patch.object(engines, "HOME", h):
+            f = Path(h) / ".claude" / "settings.json"
+            f.parent.mkdir()
+            kw = {"which": lambda c: None, "app_dirs": (str(Path(h) / "Apps"),)}
+            (Path(h) / "Apps" / "Claude.app").mkdir(parents=True)
+            for text, touched in (('{"hooks": []}', False), ('{"hooks": {"PreToolUse": {"x": 1}}}', False), ('[]', False),
+                                  ('{"hooks": null, "a": 1}', True), ('{"hooks": {"PreToolUse": null}}', True)):
+                f.write_text(text)
+                plan = engines.connect_plan(**kw)
+                engines.connect_apply(plan["id"], **kw)
+                if (f.read_text() != text) != touched:
+                    return False
+                engines.connect_undo()
+                a, b = json.loads(f.read_text()), json.loads(text)
+                for x in (a, b):   # 비어 있던 hooks 자리는 없는 것과 같다
+                    if isinstance(x, dict) and not any((x.get("hooks") or {}).values() if isinstance(x.get("hooks"), dict) else ()):
+                        x.pop("hooks", None)
+                if a != b:
+                    return False
+            return True
+
+    def relay_only_ro_documents():
+        # 갈아타기 훅은 ro가 만든 인수인계 글만 넣는다(대기 파일이 다른 파일을 가리켜도 넣지 않음)
+        import importlib.util
+        import time
+        spec = importlib.util.spec_from_file_location("ro_handoff_eval", Path(__file__).parent / "hooks" / "ro_handoff.py")
+        g = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(g)
+        with tempfile.TemporaryDirectory() as h:
+            d = Path(h) / ".ro" / "handoff" / "pending"
+            d.mkdir(parents=True)
+            good, other = d.parent / "x.md", Path(h) / "other.txt"
+            good.write_text("인수인계")
+            other.write_text("바깥 파일")
+            got = []
+            for doc, created in ((good, time.time()), (other, time.time()), (good, "깨짐")):
+                for old in d.glob("*"):
+                    old.unlink()
+                (d / "claude.json").write_text(json.dumps({"doc": str(doc), "cwd": h, "created": created}))
+                got.append(g.take({"source": "startup", "cwd": h}, home=h))
+        return "인수인계" in (got[0] or "") and got[1:] == [None, None]
+
     return [
         ("기기 밖으로 보내는 코드 없음(네트워크 모듈·명령·원격 주소, pro 라이선스 받기 한 곳 제외)", no_network),
         ("pro 라이선스 받기는 발급기 한 곳에 설치 토큰만 보냄", license_net_only),
@@ -576,8 +841,45 @@ def _checks():
          pro_stage_needs_approval),
         ("ro pro 복구·보류: 강제 종료된 배치는 시작 때 되돌림·편집 중·방금 바뀐 파일은 카드에서도 안 옮김",
          pro_recovers_and_holds_open_files),
+        ("밖으로 나갈 글: 비밀값·개인정보 23종을 가리고 자른 경계에도 남기지 않음, 평범한 문장은 그대로", outgoing_text_is_masked),
+        ("비밀번호·열쇠 파일은 찾기 결과와 정리안에 나오지 않음", secret_files_stay_out),
+        ("파일 이름 속 제어 문자·방향 바꾸기는 터미널에서 작동하지 않음", names_cannot_drive_terminal),
+        ("안전 훅: 감싸서 돌려 쓴 지우기 명령도 묻고 평범한 명령은 묻지 않음", guard_asks),
+        ("확인 카드: 승인 전 폴더도 안 만듦·신뢰 전 이동 없음·연 뒤 바뀐 파일 보류·내용으로 확인한 압축만", cards_show_what_they_do),
+        ("격리한 것은 카드가 닫혀도 보이고 되돌릴 수 있음·막혔던 되돌리기 재시도·상태 보기는 무이동", moved_files_stay_reachable),
+        ("끌어 놓은 비밀 파일·여러 줄 개인 키·주민·카드·계좌번호는 기록에 남지 않음", dropped_secrets_not_logged),
+        ("옮기는 도중 보기·되돌리기는 예약 자리와 진행 중 배치를 건드리지 않음", looking_changes_nothing_midway),
+        ("정리를 셋이 동시에 적용해도 되돌리면 전부 제자리", two_hands_cannot_tangle),
+        ("AI 도구 연결: 모양이 다른 설정은 손대지 않고, 되돌리면 처음 내용", connect_all_or_nothing),
+        ("갈아타기 훅은 ro가 만든 글만 넣음(다른 파일·깨진 대기 파일은 무시)", relay_only_ro_documents),
+        ("정리 이름: 이름 속 연·월을 날짜로 잘못 쪼개지 않음", names_keep_their_dates),
+        ("활동 기록: 끈 뒤에도 7일 지난 것은 지움·시크릿인지 모르는 창과 Safari 제목 미기록", activity_forgets_and_fails_closed),
         ("활동 기록: 꺼지면 무기록·제외 앱·시크릿 창·일반 사이트 미기록·키 입력·화면 미사용", activity_records_only_allowed),
     ]
+
+
+# 검사 → 원칙(identity/principles.md). 앞부분이 맞는 첫 줄에 묶는다
+PRINCIPLES = (
+    ("원칙 1 · 로컬 우선 — 원본 데이터는 기기 밖으로 보내지 않는다",
+     ("기기 밖으로", "pro 라이선스", "밖으로 나갈 글", "Pet은 로컬", "iCloud에만")),
+    ("원칙 2 · 비밀값 무저장 — 비밀번호·열쇠를 모으지도 남기지도 않는다",
+     ("비밀 마스킹", "Map은 비밀", "비밀번호·열쇠", "끌어 놓은 비밀", "데이터 파일 비공개")),
+    ("원칙 3 · 제안 후 실행 — 승인 전에는 움직이지 않고, 움직인 것은 되돌린다",
+     ("정리:", "분류 정리", "정리 통합", "격리", "Pet 파일", "안전 훅", "ro pro 확인 카드", "ro pro 복구", "확인 카드",
+      "옮기는 도중", "정리를 셋이", "AI 도구 연결")),
+    ("원칙 4 · 데이터는 지시가 아니다", ("파일 이름 속", "갈아타기 훅은")),
+    ("원칙 5 · 사실은 현재 상태로 확인한다", ("정리 이름",)),
+    ("원칙 6 · 동의한 만큼만 배우고, 보고 지울 수 있다", ("ro pro 학습", "ro pro 먼저", "활동 기록")),
+)
+
+
+def by_principle(results):
+    """[(원칙, [(이름, 통과)])]. 어느 원칙에도 안 묶인 검사는 '그 밖'으로 보인다(숨기지 않는다)."""
+    groups = {title: [] for title, _ in PRINCIPLES}
+    for name, ok in results:
+        title = next((t for t, heads in PRINCIPLES if name.startswith(heads)), "그 밖")
+        groups.setdefault(title, []).append((name, ok))
+    return [(t, rows) for t, rows in groups.items() if rows]
 
 
 def evaluate():

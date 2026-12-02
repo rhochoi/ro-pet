@@ -198,10 +198,7 @@ class CopyTest(unittest.TestCase):
         swift = (Path(pet.__file__).parent / "pet_mac.swift").read_text(encoding="utf-8")
         for word in ("방랑", "산책", "리퀴드", "12종", "(Breathing)", "쓰기 작업 직전 승인", 'id="moodPill"'):
             self.assertFalse(word in html + swift, word)
-        self.assertIn("Wander", html)
-        self.assertIn("Wander", swift)
-        # 확인 카드는 어느 탭에도 속하지 않는다(정리 탭에서 눌러도 바로 보인다)
-        self.assertLess(html.index('id="paneSettings"'), html.index('id="writeCard"'))
+        self.assertIn("Wander", swift)   # 걷기 메뉴는 네이티브 메뉴에만 있다(상태창 설정에서는 뺐다)
         self.assertNotIn('runRecall("오늘 뭐 했지?") }) : null', html)
 
 
@@ -223,17 +220,14 @@ class OverlayFitTest(unittest.TestCase):
                         try:
                             page = ctx.new_page()
                             page.goto("http://127.0.0.1:%d/" % server.server_address[1])
-                            page.evaluate("setBubbleOpen(true); showGuide('긴 질문\\n'.repeat(60))")   # 가장 키가 큰 카드(안내)를 띄운다
-                            page.wait_for_selector("#sendCard", state="visible")
+                            page.evaluate("setBubbleOpen(true)")
+                            page.wait_for_selector("#paneSettings", state="visible")
                             top = page.evaluate("document.getElementById('bubbleTop').getBoundingClientRect().top")
                             self.assertGreaterEqual(top, 0)
-                            page.fill("#askInput", "/기록 ro.bot 토스트")
-                            page.press("#askInput", "Enter")
-                            page.wait_for_selector("#toast select")
-                            fit = page.evaluate("""(() => { const t = document.getElementById('toast');
-                        const s = t.querySelector('select').getBoundingClientRect(), r = t.getBoundingClientRect();
-                        const b = document.getElementById('bubbleTop').getBoundingClientRect();
-                        return [s.bottom <= r.bottom, b.top >= 0, t.scrollHeight <= t.clientHeight + 1]; })()""")
+                            # 상태창은 한 화면이라 오버레이 창 안에 통째로 들어간다(위·아래 모두)
+                            fit = page.evaluate("""(() => {
+                        const bub = document.getElementById('bubble').getBoundingClientRect();
+                        return [bub.top >= 0, bub.bottom <= innerHeight, bub.right <= innerWidth]; })()""")
                             self.assertEqual(fit, [True, True, True])
                         finally:
                             ctx.close()

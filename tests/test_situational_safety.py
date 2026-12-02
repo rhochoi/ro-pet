@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import io
 import os
 from pathlib import Path
 import tempfile
 import time
 import unittest
 from unittest import mock
+import zipfile
 
 from ro import config, pet, scenarios, tact
 
@@ -35,6 +37,15 @@ def _touch(p: Path, payload: bytes, age_sec: float = 3600.0, now: float | None =
     ts = now - age_sec
     os.utime(p, (ts, ts))
     return p
+
+
+def _zip(**files) -> bytes:
+    """실제 압축: 이름만 같은 폴더가 아니라 안의 파일이 같은 내용으로 풀려 있어야 '풀린 압축'이다(2026-11-25 감사 FA-17)."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in files.values():
+            zf.writestr(name, data)
+    return buf.getvalue()
 
 
 class SituationalSafetyTests(unittest.TestCase):
@@ -123,7 +134,7 @@ class SituationalSafetyTests(unittest.TestCase):
             (apps / "Linear.app").mkdir()
 
             # 2) Unpacked archive + matching extracted folder
-            _touch(dl / "BrandAssets.zip", b"Z" * 4096, age_sec=600, now=now)
+            _touch(dl / "BrandAssets.zip", _zip(a=("logo.svg", b"<svg/>")), age_sec=600, now=now)
             (dl / "BrandAssets").mkdir()
             _touch(dl / "BrandAssets" / "logo.svg", b"<svg/>", age_sec=600, now=now)
 
@@ -186,7 +197,7 @@ class SituationalSafetyTests(unittest.TestCase):
                 dmg = _touch(dl / "Raycast.dmg", b"DMG-PAYLOAD" * 200, age_sec=900, now=now)
                 (apps / "Raycast.app").mkdir()
 
-                archive = _touch(dl / "IconsKit.zip", b"ZIP-DATA" * 300, age_sec=900, now=now)
+                archive = _touch(dl / "IconsKit.zip", _zip(a=("icon.png", b"PNG")), age_sec=900, now=now)
                 (dl / "IconsKit").mkdir()
                 _touch(dl / "IconsKit" / "icon.png", b"PNG", age_sec=900, now=now)
 
@@ -206,9 +217,6 @@ class SituationalSafetyTests(unittest.TestCase):
                     rt.pro.downloads = str(dl)
                     rt.organize_root = str(dl)
                     rt.organize_dest = str(docs / "Organized")
-                    if kind == "organize":
-                        (docs / "Organized").mkdir(parents=True, exist_ok=True)
-
                     before = _snapshot(home)
 
                     if kind == "installer":

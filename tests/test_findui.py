@@ -173,23 +173,38 @@ class FindApiTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node 없음")
 class FindIntentTest(unittest.TestCase):
-    """입력창 의도 감지는 화면 JS의 정규식이라 같은 식을 node로 실행해 고정한다."""
+    """UX v3 단일 입력창 결정성 검사: 정규식 의도 추측 없이 Enter(kbIndex=-1)는 언제나 메모 저장으로만 간다."""
 
-    def route(self, texts):
-        html = pet.render_html("t", {})
-        js = re.search(r"<script>(.*)</script>", html, re.S).group(1)
-        lines = [l for l in js.splitlines() if l.startswith(("const FIND_VERB", "const FIND_NOUN", "const NOT_FILE"))]
-        self.assertEqual(len(lines), 3)
-        code = "\n".join(lines) + "\nconst t = %s;\nconsole.log(JSON.stringify(t.map(q => FIND_VERB.test(q) && FIND_NOUN.test(q) && !NOT_FILE.test(q))));" % json.dumps(texts, ensure_ascii=False)
-        out = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=20, check=True).stdout
-        return json.loads(out)
+    def test_wide_search_recent_and_copy_bundle_redact_secrets_without_opening_apps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            docs = base / "Documents"
+            docs.mkdir()
+            f1 = docs / "견적서_최종.xlsx"
+            f2 = docs / "회의메모.txt"
+            f1.write_text("합계 120만원", encoding="utf-8")
+            f2.write_text("토큰 ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890 확인", encoding="utf-8")
+            home = str(base / "state")
+            config.update(home, find_roots=[str(docs)])
+            opened = []
+            sess = findui.FindSession(home, spotlight=False, opener=lambda args: opened.append(args) or True)
 
-    def test_file_questions_route_to_find_and_others_do_not(self):
-        yes = ["계약서 찾아줘", "작년에 받은 PDF 어디 있더라", "엑셀 파일 어딨지", "Acme 모델 문서 찾아줘", "여권 사진 찾아봐"]
-        no = ["이 파일 구조 설명해줘", "오늘 기록 찾아줘", "커밋 로그에서 파일 찾아줘", "ro.bot 구조 설명해줘",
-              "오늘 뭐 했지?", "Acme 관련 문서"]
-        self.assertEqual(self.route(yes), [True] * len(yes))
-        self.assertEqual(self.route(no), [False] * len(no))
+            rec = sess.recent_files(limit=3)
+            self.assertGreaterEqual(len(rec), 2)
+            self.assertNotIn(str(base), json.dumps(rec, ensure_ascii=False))
+            self.assertTrue(sess.open_recent(1)["ok"])
+            self.assertEqual(len(opened), 1)
+
+            opened.clear()
+            res = sess.search("토큰", wide=True)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["items"][0]["name"], "회의메모.txt")
+            bundle = sess.copy_bundle([1], notes=["비고 sk-abcdefghijklmnopqrstuvwxyz123456"])
+            self.assertTrue(bundle["ok"])
+            self.assertEqual(bundle["count"], 2)
+            self.assertNotIn("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ", bundle["text"])
+            self.assertNotIn("sk-abcdefghijklmnopqrstuvwxyz", bundle["text"])
+            self.assertEqual(opened, [])  # 복사해 두기는 외부 앱을 절대 열지 않는다
 
 
 if __name__ == "__main__":

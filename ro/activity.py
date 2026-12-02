@@ -30,10 +30,13 @@ AI_SITES = {
 # 앞에 있는 동안 아무것도 남기지 않는 앱(이름 일부, 대소문자 무시): 비밀번호·대화 상대·건강 정보
 EXCLUDED = ("1password", "bitwarden", "keychain access", "passwords", "dashlane", "lastpass",
             "messages", "kakaotalk", "slack", "discord", "telegram", "whatsapp", "line", "signal",
-            "mail", "outlook", "spark", "microsoft teams", "health")
+            "mail", "outlook", "spark", "microsoft teams", "health",
+            "keepassxc", "keepass", "macpass", "strongbox", "enpass", "proton pass", "nordpass", "keeper", "roboform",
+            "wechat", "weixin", "viber", "messenger", "instagram", "facetime", "nateon", "jandi",
+            "band", "works", "threema", "wire", "element", "beeper", "texts", "session",
+            "thunderbird", "airmail", "mimestream", "superhuman", "canary", "mailspring", "메시지", "카카오톡", "메일")
 LOCKED = {"loginwindow", "ScreenSaverEngine"}
 CHROMIUM = {"Google Chrome", "Arc", "Microsoft Edge", "Brave Browser", "Chromium", "Vivaldi"}
-SAFARI = {"Safari"}
 
 
 def _x(p):
@@ -55,7 +58,7 @@ def enabled(now=None):
 
 
 def turn_on():
-    return _set(on=True, paused_until=0, since=_cfg().get("since") or time.time())
+    return _set(on=True, paused_until=0, since=_cfg().get("since") or time.time(), on_at=time.time())
 
 
 def turn_off():
@@ -97,19 +100,16 @@ def browser_tab(app, runner=subprocess.run):
     """(사이트 이름, 제목) 또는 None. 웹 AI 사이트가 아니거나 시크릿 창이면 None. 권한이 없으면 'denied'."""
     if app in CHROMIUM:
         script = (f'tell application "{app}" to if (count of windows) > 0 then '
-                  'set m to "normal"\ntry\nset m to mode of front window\nend try\n'
+                  'set m to "unknown"\ntry\nset m to mode of front window\nend try\n'
                   'return m & linefeed & (URL of active tab of front window) & linefeed & (title of active tab of front window)\n'
                   'end if')
-    elif app in SAFARI:
-        script = ('tell application "Safari" to if (count of windows) > 0 then '
-                  'return "normal" & linefeed & (URL of current tab of front window) & linefeed & (name of current tab of front window)')
-    else:
+    else:   # Safari는 개인 정보 보호 창인지 알려 주지 않는다. 구별할 수 없으면 남기지 않는다(앱 이름만 남는다)
         return None
     out, err = _run(["osascript", "-e", script], runner)
     if out is None:
         return "denied" if "-1743" in (err or "") or "not allowed" in (err or "").lower() else None
     parts = out.rstrip("\n").split("\n", 2)
-    if len(parts) < 3 or parts[0].strip() == "incognito":
+    if len(parts) < 3 or parts[0].strip() != "normal":   # 시크릿이거나 창 종류를 모르면 남기지 않는다
         return None
     host = (urlsplit(parts[1].strip()).hostname or "").lower()
     site = next((name for h, name in AI_SITES.items() if host == h or host.endswith("." + h)), None)
@@ -195,8 +195,14 @@ def prune(now=None):
     now = time.time() if now is None else now
     d = _x(DIR)
     for f in d.glob("*.jsonl") if d.is_dir() else []:
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.jsonl", f.name) and now - f.stat().st_mtime > KEEP_DAYS * 86400:
-            f.unlink(missing_ok=True)
+        # 파일이 다룬 날짜로 센다(수정 시각은 백업·복사로 바뀐다)
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.jsonl", f.name):
+            try:
+                day_end = time.mktime(time.strptime(f.stem, "%Y-%m-%d")) + 86400
+            except (ValueError, OverflowError):
+                continue
+            if now - day_end > KEEP_DAYS * 86400:
+                f.unlink(missing_ok=True)
 
 
 def tick(runner=subprocess.run, now=None):
@@ -338,7 +344,13 @@ class Recorder(threading.Thread):
         self.interval, self.stop = interval, threading.Event()
 
     def run(self):
-        while not self.stop.wait(self.interval):
+        while True:
+            try:   # 기록을 껐어도 '7일 뒤 지워진다'는 약속은 지킨다(끈 뒤에는 tick이 일찍 끝난다)
+                prune()
+            except OSError:
+                pass
+            if self.stop.wait(self.interval):
+                return
             try:
                 tick()
             except Exception as e:   # 기록이 펫을 멈추게 하지 않는다. 대신 상태에 남겨 조용히 멈추지 않게 한다
@@ -417,7 +429,7 @@ def report(now=None):
     tick_at = float(st.get("tick") or 0)
     return {"on": bool(c.get("on")), "paused_until": float(c.get("paused_until") or 0), "since": since,
             "days": int((now - since) // 86400), "last_tick": tick_at or None,
-            "stalled": enabled(now) and (not tick_at or now - tick_at > INTERVAL * 8),
+            "stalled": enabled(now) and now - max(tick_at, float(c.get("on_at") or 0)) > INTERVAL * 8,   # 막 켠 것은 멈춘 게 아니다
             "browser": st.get("browser"), "error": st.get("error"),
             "handoffs_with_activity": m["handoffs_with_activity"],
             "rated_ok": m["rated_ok"], "rated_miss": m["rated_miss"]}
@@ -453,7 +465,7 @@ def cli(action="status", minutes=60, yes=False):
         return 0
     if action == "off":
         turn_off()
-        print("활동 기록을 껐어요. 남은 기록은 7일 뒤 지워지고, 지금 지우려면: ro activity clear --yes")
+        print("활동 기록을 껐어요. 남은 기록은 7일이 지나면 펫이 떠 있을 때(또는 ro activity를 볼 때) 지워지고, 지금 지우려면: ro activity clear --yes")
         return 0
     if action == "pause":
         pause(minutes)
@@ -471,6 +483,7 @@ def cli(action="status", minutes=60, yes=False):
         lines = section(hours=max(1, round((now - midnight) / 3600)), now=now)
         print("\n".join(lines) if lines else "오늘 남은 활동 기록이 없어요(켜져 있는지: ro activity status).")
         return 0
+    prune()   # 펫이 떠 있지 않아도 상태를 볼 때 기한 지난 기록을 지운다
     r = report()
     state = "켜짐" if r["on"] else "꺼짐"
     if r["on"] and r["paused_until"] > time.time():

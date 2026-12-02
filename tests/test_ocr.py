@@ -3,9 +3,11 @@ import os
 
 os.environ.setdefault("RO_LANG", "source")  # 화면 문구는 번역 전 원문으로 검사한다
 import os
+import sqlite3
 import stat
 import subprocess
 import sys
+import time
 import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
@@ -308,3 +310,61 @@ def test_swift_helper_typechecks():
                              '-framework', 'PDFKit', '-framework', 'AppKit'],
                             capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-300:]
+
+
+def test_failed_ocr_waits_until_file_changes_or_retry_period(area, monkeypatch):
+    # PERF-DESIGN P5: OCR이 돌았는데 못 읽은 그림을 검색할 때마다 다시 읽지 않는다
+    root, home = area
+    p = image(root, 'broken.png')
+    batch = Mock(return_value={p: value(unsupported='인식 실패')})
+    monkeypatch.setattr(ocr, 'ocr_batch', batch)
+    with findindex.Index(home, [root]) as index:
+        assert index.ensure([p])['skipped_unsupported'] == 1
+        assert batch.call_count == 1
+        assert index.ensure([p])['skipped_unsupported'] == 1      # 그대로면 다시 읽지 않는다
+        assert batch.call_count == 1
+        assert index.status()['unsupported'] == {'OCR 필요(배치 경로 사용)': 1}   # 보이는 상태는 예전과 같다
+        index.db.execute('UPDATE files SET ocr_failed_at=?', (time.time() - findindex.OCR_RETRY_SECONDS - 1,))
+        index.db.commit()
+        index.ensure([p])                                           # 기간이 지나면 다시 읽는다
+        assert batch.call_count == 2
+        index.db.execute('UPDATE files SET ocr_failed_at=?', (time.time() + 3600,))   # 시계가 되돌아간 기록
+        index.db.commit()
+        index.ensure([p])
+        assert batch.call_count == 3
+        p.write_bytes(b'fixed')                                     # 바뀌면 기간과 상관없이 바로 다시 읽는다
+        batch.return_value = {p: value()}
+        assert index.ensure([p])['ocr'] == 1
+        assert batch.call_count == 4
+        assert index.db.execute('SELECT ocr_failed_at FROM files').fetchone()[0] is None
+
+
+def test_unavailable_ocr_is_not_treated_as_failed(area, monkeypatch):
+    root, home = area
+    p = image(root, 'later.png')
+    monkeypatch.setattr(ocr, 'available', Mock(return_value=False))
+    monkeypatch.setattr(ocr, 'unavailable_reason', 'swiftc 없음')
+    with findindex.Index(home, [root]) as index:
+        index.ensure([p])
+        assert index.db.execute('SELECT ocr_failed_at FROM files').fetchone()[0] is None
+        monkeypatch.setattr(ocr, 'available', Mock(return_value=True))
+        monkeypatch.setattr(ocr, 'unavailable_reason', '')
+        monkeypatch.setattr(ocr, 'ocr_batch', Mock(return_value={p: value()}))
+        assert index.ensure([p])['ocr'] == 1                        # OCR이 생기면 바로 읽는다
+
+
+def test_index_from_before_ocr_failed_column_is_upgraded(area):
+    root, home = area
+    directory = home / 'search-index'
+    directory.mkdir(parents=True, mode=0o700)
+    db = sqlite3.connect(directory / 'index.db')
+    db.executescript('''CREATE TABLE files (id INTEGER PRIMARY KEY, path TEXT UNIQUE, size INTEGER, mtime_ns INTEGER,
+        format TEXT, truncated INTEGER, unsupported TEXT, extracted_at REAL, text TEXT, sensitive INTEGER);
+        CREATE VIRTUAL TABLE body USING fts5(text, tokenize='trigram');''')
+    db.execute(f'PRAGMA user_version={findindex.REDACT_VERSION}')
+    db.commit()
+    db.close()
+    (root / 'a.txt').write_text('예전 색인 본문')
+    with findindex.Index(home, [root]) as index:
+        assert index.ensure([root / 'a.txt'])['indexed'] == 1
+        assert 'ocr_failed_at' in {r[1] for r in index.db.execute('PRAGMA table_info(files)')}

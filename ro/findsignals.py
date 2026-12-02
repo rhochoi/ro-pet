@@ -14,6 +14,7 @@ HOME = config.HOME
 RETENTION = 90 * 86400
 MAX_EVENTS = 5000
 LAST_TTL = 30 * 60
+SESSION_GAP = 120
 
 
 def _check(path, directory=False):
@@ -53,7 +54,11 @@ def _directory(home, create=False):
 
 def enabled(home=HOME):
     _check(Path(home).expanduser().absolute() / config.NAME)
-    return config.load(home).get("find_signals") is True
+    cfg = config.load(home)
+    if isinstance(cfg.get("find_signals"), bool):
+        return cfg["find_signals"]
+    from . import moment
+    return moment.active(home)
 
 
 def set_enabled(home=HOME, on=True):
@@ -115,6 +120,10 @@ def _reasons(reasons):
             label = "본문 일치"
         elif reason.startswith("이미지 속 글자에서 '"):
             label = "OCR 일치"
+        elif reason.startswith("사진 내용 '"):
+            label = "사진 내용 일치"
+        elif reason.startswith("받은 출처 '"):
+            label = "출처 일치"
         elif reason.startswith("마지막 열람 "):
             label = "열람 확인"
         elif reason.endswith(" 수정") and all(find.PERIOD.fullmatch(v) for v in reason[:-3].split(" · ")):
@@ -218,7 +227,17 @@ def record_search(parsed, results, meta, home=HOME):
                  and not any(c in t for c in ("/", "\\", "~"))
                  and findeval.nfc(t).casefold() not in phrase_tokens]
         labels = [v for v in meta.get("period_labels", []) if find.PERIOD.fullmatch(v)]
-        event = {"id": secrets.token_hex(8), "ts": now, "kind": "search", "terms": terms,
+        existing = _load(directory / "events.json", [])
+        picked_ids = {e.get("search_id") for e in existing if e.get("kind") == "pick"}
+        prev = next((e for e in reversed(existing) if e.get("kind") == "search"), None)
+        if prev and prev.get("id") not in picked_ids and 0 <= now - prev.get("ts", 0) <= SESSION_GAP:
+            session_id = prev.get("session_id") or prev["id"]
+            reformulations = int(prev.get("reformulations", 0)) + 1
+        else:
+            session_id = secrets.token_hex(6)
+            reformulations = 0
+        event = {"id": secrets.token_hex(8), "session_id": session_id, "reformulations": reformulations,
+                 "ts": now, "kind": "search", "terms": terms,
                  "phrase_count": len(phrases), "kinds": parsed["kinds"],
                  "period": {"labels": labels, "since": parsed["since"], "until": parsed["until"]},
                  "exclude_count": len(parsed["exclude"]), "body": bool(parsed["body"]),
@@ -326,6 +345,52 @@ def summary(home=HOME):
             "zero_rate": sum(e["zero"] for e in searches) / len(searches) if searches else None,
             "relaxed_rate": sum(e["relaxed"] for e in searches) / len(searches) if searches else None,
             "roots": dict(roots), "answer_not_shown": sum(e["answer"] is not None and not e["in_shown"] for e in picks)}
+
+
+def session_metrics(home=HOME):
+    """F3 지표: 찾기 세션 중 검색어를 3번 이상 고쳐 친 비율(합격선 <= 25%). 원문은 저장하지 않는다."""
+    events = _events(home)
+    by_session = {}
+    for e in events:
+        if e.get("kind") != "search":
+            continue
+        sid = e.get("session_id") or e["id"]
+        by_session[sid] = max(by_session.get(sid, 0), int(e.get("reformulations", 0)))
+    total = len(by_session)
+    retyped_3plus = sum(1 for r in by_session.values() if r >= 3)
+    rate = (retyped_3plus / total) if total else 0.0
+    return {"sessions": total, "retyped_3plus": retyped_3plus,
+            "retyped_3plus_rate": round(rate, 4), "pass_F3": rate <= 0.25}
+
+
+def recent_picks(home=HOME, roots=None, limit=3):
+    """최근에 실제로 열어 본 파일 경로(허용 폴더 안 안전한 일반 파일만). 0글자 화면 후보에 쓴다."""
+    if not enabled(home):
+        return []
+    allowed = findeval._roots(findeval.default_roots(home) if roots is None else roots)
+    allowed = [r for r in allowed if find._safe_path(r) is not None and r.is_dir()]
+    known = {"Downloads": Path("~/Downloads").expanduser().absolute(),
+             "Documents": Path("~/Documents").expanduser().absolute(),
+             "Desktop": Path("~/Desktop").expanduser().absolute(),
+             "iCloud Drive": Path(findeval.ICLOUD_DRIVE).expanduser().absolute()}
+    by_name = {findeval.nfc(r.name): r for r in allowed}
+    out, seen = [], set()
+    for e in reversed(_events(home)):
+        if e.get("kind") != "pick":
+            continue
+        f = e.get("answer") or e.get("selected")
+        if not f or not f.get("rel") or not f.get("root"):
+            continue
+        base = known.get(f["root"]) or by_name.get(f["root"])
+        if base is None or base not in allowed:
+            continue
+        safe = find._safe_path(base / f["rel"], allowed)
+        if safe is not None and safe.is_file() and safe not in seen:
+            seen.add(safe)
+            out.append(safe)
+            if len(out) >= limit:
+                break
+    return out
 
 
 def show(home=HOME, n=20):

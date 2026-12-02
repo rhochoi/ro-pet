@@ -23,25 +23,13 @@ def make_key(exp=4_000_000_000):
 
 
 class PaymentScreenMarkupAndWiringTest(unittest.TestCase):
-    def test_in_app_payment_modal_present_in_mini_and_pro_html(self):
+    def test_status_window_has_no_payment_ui(self):
+        # Free 상태창에는 결제·플랜 화면이 없다(2026-12-01 시안 A). 서버의 /api/license는 그대로 둔다
         for edition in ("mini", "pro"):
             html = pet.render_html("tok", {}, edition)
-            for marker in (
-                'id="proPlanBlock"',
-                'id="proOpenBuyBtn"',
-                'id="proOpenKeyBtn"',
-                'id="proModal"',
-                'id="proPlanYearly"',
-                'id="proPlanMonthly"',
-                'id="proCheckoutBtn"',
-                'id="proRestartBtn"',
-                "$24",
-                "$3",
-                "14-day refund",
-            ):
-                self.assertIn(marker, html, f"{edition}: missing {marker}")
-            # Modal must NOT be hidden by pro-only so mini users can purchase Pro
-            self.assertIn('<div id="proModal" class="palette" hidden>', html)
+            for marker in ('id="proPlanBlock"', 'id="proOpenBuyBtn"', 'id="proOpenKeyBtn"', 'id="proModal"',
+                           'id="proCheckoutBtn"', ">Upgrade to Pro</button>", ">14-day refund"):
+                self.assertNotIn(marker, html, f"{edition}: {marker} should be gone")
 
     def test_swift_host_wires_open_checkout_and_restart(self):
         swift = (ROOT / "ro/pet_mac.swift").read_text(encoding="utf-8")

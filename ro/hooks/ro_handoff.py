@@ -67,7 +67,14 @@ def take(session, now=None, home=None):
         p = _load(used) if used else None
         if p is None or _answered(p.get("by")):
             return None
-    if now - float(p.get("created", 0)) > MAX_AGE:
+    try:
+        age = now - float(p.get("created", 0))
+    except (TypeError, ValueError):   # 깨진 대기 파일: 새 세션마다 오류를 내지 않는다
+        return None
+    if age > MAX_AGE:
+        return None
+    # ro가 만든 인수인계 글만 넣는다(대기 파일이 가리키는 아무 파일이나 문맥에 넣지 않는다)
+    if not isinstance(p.get("doc"), str) or not _inside(p["doc"], os.path.dirname(pdir)):
         return None
     cwd = session.get("cwd") or os.getcwd()
     if p.get("cwd") and not _inside(cwd, p["cwd"]):

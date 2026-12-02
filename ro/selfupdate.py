@@ -3,13 +3,28 @@
 체크아웃(.git이 있는 저장소)이면 main 브랜치에 있을 때만 git pull --ff-only(작업 브랜치·worktree는 건드리지 않음), uv tool 설치본이면 uv tool upgrade, pipx 설치본이면 pipx upgrade.
 사용자가 명령을 실행했을 때만 동작하며, 실행하는 명령을 먼저 출력한다.
 """
+import importlib.metadata
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-PACKAGE = "ro-pet"
-OLD_PACKAGES = ("ro-bot", "rog-bot")  # 이전 패키지 이름. 이 이름의 설치본은 upgrade로 새 이름을 받지 못한다
+NAMES = ("ro-bot", "ro-pet")   # ro를 담아 배포하는 패키지 이름(이 저장소 ro-bot, 앱 저장소 ro-pet). 앞이 기본
+
+
+def _package():
+    """지금 설치된 배포 이름. 이름을 코드에 박아 두면 pyproject와 어긋나는 순간 버전 확인도 업데이트도 되지 않는다."""
+    for name in NAMES:
+        try:
+            importlib.metadata.version(name)
+            return name
+        except importlib.metadata.PackageNotFoundError:
+            continue
+    return NAMES[0]
+
+
+PACKAGE = _package()
+OLD_PACKAGES = ("rog-bot",)  # 이전 패키지 이름. 이 이름의 설치본은 upgrade로 새 이름을 받지 못한다
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ("claude", "agy")  # ro doctor가 설치 여부만 보는 도구
 UPDATE_BRANCH = "main"

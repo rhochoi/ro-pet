@@ -172,15 +172,16 @@ class ApiFlowTest(unittest.TestCase):
         self.assertEqual(moved["detail"], "문서 2 · 보관함 1")
         self.assertNotIn("detail", undone)
 
-    def test_mini_edition_does_not_alarm_over_findings(self):
-        """꾸미기(mini)에는 경고를 볼 자리가 없다. 감사 경고가 있어도 불안 표정·빨간 점을 띄우지 않는다."""
+    def test_mini_edition_alarms_like_pro_because_it_shows_attention(self):
+        """P0-1(2026-11-29): mini도 '살펴볼 일' 카드를 보여 주므로 감사 경고가 있으면 pro와 같이 알린다."""
         os.chmod(self.tmp.name, 0o755)
         self.rt._disk_cache = None
         st = self.rt.snapshot()
         self.assertEqual((st["mood"], st["ambient"]["attention"]), ("anxious", True))
         self.rt.edition = "mini"
         st = self.rt.snapshot()
-        self.assertEqual((st["mood"], st["ambient"]["attention"]), ("idle", False))
+        self.assertEqual((st["mood"], st["ambient"]["attention"]), ("anxious", True))
+        self.assertTrue(st["attention_items"])
 
     def test_organize_files_lists_without_queueing(self):
         """정리 행을 펼치면 무엇이 옮겨질지 보여 주되 승인 요청은 걸지 않는다."""

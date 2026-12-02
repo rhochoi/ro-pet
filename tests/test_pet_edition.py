@@ -31,8 +31,8 @@ class MiniEditionTest(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
 
     def test_function_endpoints_are_closed(self):
-        for path in ("/api/find", "/api/organize/scan", "/api/capture", "/api/engines", "/api/handoff/plan",
-                     "/api/write_gate", "/api/focus", "/api/activity"):
+        for path in ("/api/engines", "/api/handoff/plan",
+                     "/api/write_gate", "/api/activity"):
             status, body = _post(self.server, self.rt.token, path, {})
             self.assertEqual(status, 403, path)
             self.assertFalse(body["ok"])
@@ -40,6 +40,9 @@ class MiniEditionTest(unittest.TestCase):
     def test_look_and_motion_endpoints_stay_open(self):
         self.assertEqual(_post(self.server, self.rt.token, "/api/prefs", {"material": "glass"})[0], 200)
         self.assertEqual(_post(self.server, self.rt.token, "/api/action", {"action": "breathe"})[0], 200)
+        self.assertEqual(_post(self.server, self.rt.token, "/api/focus", {"on": True})[0], 200)
+        self.assertEqual(_post(self.server, self.rt.token, "/api/capture", {"kind": "text", "name": "메모", "text": "메모", "size": 2})[0], 200)
+        self.assertEqual(_post(self.server, self.rt.token, "/api/organize/auto", {})[0], 200)
 
     def test_page_marks_edition_and_hides_function_ui(self):
         html = pet.render_html("t", {}, "mini")
@@ -60,12 +63,12 @@ class MiniEditionTest(unittest.TestCase):
 
     def test_visible_design_copy_is_english(self):
         html = pet.render_html("t", {}, "mini")
-        for label in ("Style", "Material", "ro color", "Wander", "Expression", "Motion", "Clay", "Glass"):
+        for label in ("Material", "Color", "Size", "Clay", "Glass"):
             self.assertIn(label, html)
         # 꾸미기 화면(상단 바 + 스타일 탭)에는 한글이 남지 않는다. 기능 탭(V2)은 숨겨 둔 채 아직 한글이다.
         import re
-        top = html[html.index('id="bubbleTop"'):html.index('id="paneHome"')]
-        style = html[html.index('id="paneSettings"'):html.index('id="writeCard"')]
+        top = html[html.index('id="bubbleTop"'):html.index('id="paneSettings"')]
+        style = html[html.index('id="paneSettings"'):html.index('id="toast"')]
         pet_ui = html[html.index('id="petWrap"'):html.index("<script>")]
         for part in (top, style, pet_ui):
             self.assertIsNone(re.search("[가-힣]", re.sub(r"<!--.*?-->", "", part, flags=re.S)))

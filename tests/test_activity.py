@@ -69,8 +69,10 @@ class ActivityTest(Base):
 
     def test_browser_tab_only_web_ai_and_never_incognito(self):
         self.assertEqual(activity.browser_tab("Google Chrome", Mac()), ("Claude", "여행 일정"))
-        self.assertEqual(activity.browser_tab("Safari", Mac(tab=("normal", "https://chatgpt.com/c/9", "기획"))),
-                         ("ChatGPT", "기획"))
+        # Safari는 개인 정보 보호 창인지 알려 주지 않으므로 탭 제목을 남기지 않는다(2026-11-25 감사 FA-06)
+        self.assertIsNone(activity.browser_tab("Safari", Mac(tab=("normal", "https://chatgpt.com/c/9", "기획"))))
+        # 창 종류를 모르면(Chromium 계열이라도 mode를 못 읽으면) 남기지 않는다
+        self.assertIsNone(activity.browser_tab("Arc", Mac(tab=("unknown", "https://chatgpt.com/c/9", "기획"))))
         self.assertIsNone(activity.browser_tab("Google Chrome", Mac(tab=("normal", "https://bank.example.com", "잔액"))))
         self.assertIsNone(activity.browser_tab("Google Chrome", Mac(tab=("incognito", "https://claude.ai/x", "비밀"))))
         self.assertEqual(activity.browser_tab("Google Chrome", Mac(denied=True)), "denied")

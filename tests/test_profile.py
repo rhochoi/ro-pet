@@ -144,15 +144,17 @@ class ProfileWiringTest(unittest.TestCase):
         with journal.Batch("test", [self.h / "Downloads", self.h / "Documents"], self.ro, learn=learn) as b:
             b.move(f, self.h / "Documents" / "세금" / f.name)
 
-    def test_mini_never_creates_memory_db_even_if_consent_was_left_on(self):
-        profile.set_consent(self.ro)
+    def test_mini_requires_consent_before_creating_memory_db_and_learns_after_consent(self):
         with mock.patch.dict("os.environ", {"RO_EDITION": "mini"}):
             self.assertFalse(profile.observe_quiet("ext_home", ".pdf", self.h, home=self.ro))
             self.move_one()
             rt = pet.PetRuntime(home=self.ro, log_dir=str(self.ro / "logs"), edition="mini")
             self.assertFalse(rt.on_host_line('{"type": "front", "app": "Keynote"}'))
-            self.assertFalse(rt.learned_api({"op": "list"})["ok"])
-        self.assertFalse(profile.db_path(self.ro).exists())
+            self.assertFalse(profile.db_path(self.ro).exists())
+            self.assertTrue(rt.learned_api({"op": "first_run", "on": True})["ok"])
+            self.assertTrue(rt.on_host_line('{"type": "front", "app": "Keynote", "t": 1800000000}'))
+            self.assertTrue(profile.observe_quiet("ext_home", ".pdf", self.h / "Documents" / "세금", home=self.ro))
+        self.assertTrue(profile.db_path(self.ro).exists())
 
     def test_pro_learns_from_approved_moves_and_front_app_only_with_consent(self):
         with mock.patch.dict("os.environ", {"RO_EDITION": "pro"}):
