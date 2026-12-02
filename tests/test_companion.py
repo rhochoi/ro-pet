@@ -31,6 +31,8 @@ class CompanionTest(unittest.TestCase):
         while t < start + minutes * 60:
             t += 60
             self.c.on_idle(1.0, now=t)
+        t += companion.PAUSE_MIN + 2          # 말은 입력이 잠깐 멈춘 틈에만 나간다
+        self.c.on_idle(companion.PAUSE_MIN + 2, now=t)
         return t
 
     def test_morning_greets_once_and_only_in_the_morning(self):
@@ -91,7 +93,6 @@ class CompanionTest(unittest.TestCase):
 
     def test_return_greeting_only_after_a_break_offer(self):
         end = self.work(at(14), 61)
-        self.c.on_idle(0.5, now=end)
         self.assertEqual(self.c.tick(now=end, lang="ko")["kind"], "break")
         self.c.on_idle(400, now=end + 400)
         self.c.on_idle(0.5, now=end + 1200)         # 15분쯤 뒤 돌아옴
@@ -129,8 +130,40 @@ class CompanionTest(unittest.TestCase):
     def test_state_file_holds_only_counts_and_times(self):
         self.c.tick(now=at(9), lang="ko")
         data = json.loads((self.home / "companion" / "state.json").read_text())
-        self.assertEqual(set(data), {"day", "shown"})
+        self.assertEqual(set(data), {"day", "shown", "patience"})
         self.assertEqual(set(data["shown"][0]), {"slot", "at", "kind"})
+
+    def test_waits_while_typing_and_speaks_in_a_pause(self):
+        self.c.on_idle(0.5, now=at(15))
+        for m in range(1, 62):
+            self.c.on_idle(1.0, now=at(15) + m * 60)
+        t = at(15) + 61 * 60
+        self.assertIsNone(self.c.tick(now=t, lang="ko"))               # 방금 입력함: 말 걸지 않는다
+        self.c.on_idle(companion.PAUSE_MIN + 1, now=t + companion.PAUSE_MIN + 1)
+        self.assertEqual(self.c.tick(now=t + companion.PAUSE_MIN + 1, lang="ko")["kind"], "break")
+
+    def test_ignored_lines_stretch_the_gap_and_accepted_ones_shrink_it(self):
+        line = self.c.offer("a", "한 문장 제안이에요", now=at(10))
+        self.assertEqual(self.c.patience, 1.0)
+        self.c.tick(now=at(10, 10))                                     # 줄이 만료되면 '무시됨'으로 배운다
+        self.assertEqual(self.c.patience, 1.5)
+        c2 = companion.Companion(Path(tempfile.mkdtemp()))
+        line2 = c2.offer("b", "한 문장 제안이에요", now=at(10))
+        c2.respond(line2["id"], "accepted")
+        self.assertAlmostEqual(c2.patience, 0.8)
+        c3 = companion.Companion(Path(tempfile.mkdtemp()))
+        l3 = c3.offer("c", "한 문장 제안이에요", now=at(10))
+        c3.respond(l3["id"], "dismissed")
+        self.assertEqual(c3.patience, 2.0)
+        self.assertIsNone(c3.offer("d", "다른 제안이에요", now=at(10, 30)))   # 간격 20분 × 2 = 40분 안
+        self.assertIsNotNone(c3.offer("d", "다른 제안이에요", now=at(10, 45)))
+
+    def test_patience_is_bounded_and_fades_overnight(self):
+        for _ in range(10):
+            self.c._learn("dismissed")
+        self.assertEqual(self.c.patience, companion.PATIENCE_MAX)
+        self.c.tick(now=at(9, day=4))
+        self.assertAlmostEqual(self.c.patience, 3.5)
 
     def test_offer_seam_obeys_same_gates_and_accept_calls_handler(self):
         hit = mock.Mock()

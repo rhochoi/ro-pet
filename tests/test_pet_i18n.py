@@ -50,7 +50,7 @@ class LangPrefTest(unittest.TestCase):
             self.assertEqual(rt.prefs()["lang"], "ko")
 
     def test_language_is_chosen_from_the_host_menu_not_the_panel(self):
-        self.assertIn('for (label, value) in [("English", "en"), ("한국어", "ko")]', SWIFT)
+        self.assertIn('for (label, value) in [("EN", "en"), ("KO", "ko")]', SWIFT)
         self.assertIn('item.representedObject = ["lang", value]', SWIFT)
         self.assertIn('if (key === "lang") {', pet.PET_HTML)
         html = (Path(pet.__file__).with_name("pet_ui") / "pet.html").read_text(encoding="utf-8")

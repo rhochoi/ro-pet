@@ -501,8 +501,20 @@ window.wanderStep = function(dir, ms, stepMs, leanDeg) {
 };
 window.wanderStop = function() { if (currentAction === "walk") window.triggerAction(null); };
 
-window.onHostDragStart = function(fromPet) {};
-window.onHostDragMove = function(x, y) { RoMotion.move(x, y, performance.now(), true); };
+// 흔들기·속도는 점 사이 시간으로 계산한다. evaluateJavaScript가 도착한 시각은 박자가 흔들리므로,
+// 호스트가 위치를 잰 시각(hostMs)을 받아 웹 시계로 옮겨 쓴다(가장 빨리 온 표본의 지연을 기준으로).
+let dragClockOff = null, dragLastT = 0;
+window.onHostDragStart = function(fromPet) { dragClockOff = null; dragLastT = 0; };
+window.onHostDragMove = function(x, y, hostMs) {
+  let t = performance.now();
+  if (typeof hostMs === "number") {
+    const off = t - hostMs;
+    dragClockOff = dragClockOff === null ? off : Math.min(dragClockOff, off);
+    t = Math.max(dragLastT + 0.5, hostMs + dragClockOff);
+    dragLastT = t;
+  }
+  RoMotion.move(x, y, t, true);
+};
 window.onHostDragShake = function() {};
 window.onHostDragEnd = function(moved, fallPx) { RoMotion.up(performance.now(), !!moved, fallPx || 0); };
 window.onHostWallBounce = function(dir, speed) { return RoMotion.wallBounce(dir, speed || 600, performance.now()); };
