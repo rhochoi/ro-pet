@@ -472,7 +472,7 @@ class LicenseNetTest(unittest.TestCase):
         rt.on_force_restart = lambda: called.append(1)
         key = make(exp=NOW + 400 * 86400)
         self.assertFalse(rt.license_tick(now=NOW, fetch=lambda h: key))     # 구매 대기가 아니면 연락도 없다
-        with mock.patch("time.time", return_value=NOW):
+        with mock.patch("time.time", return_value=NOW), mock.patch.object(pet, "PURCHASES_OPEN", True):
             res = rt.license_api({"action": "buy", "plan": "yearly"})
         self.assertTrue(res["ok"] and res["url"].startswith("https://issuer.test/buy?plan=yearly&i="))
         with mock.patch.dict(os.environ, {"RO_EDITION_SOURCE": "license"}), mock.patch("time.time", return_value=NOW + 30):

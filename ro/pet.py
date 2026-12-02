@@ -35,6 +35,8 @@ from . import activity, clipboard, config, designmetrics, engines, findeval, fin
 from . import license as license_mod
 from . import licensenet
 
+PURCHASES_OPEN = False   # True로 바꾸면 license_api의 buy가 다시 열린다
+
 STATE_WAIT_TIMEOUT = 20.0
 STATE_WAIT_INTERVAL = 2.0
 
@@ -115,7 +117,7 @@ TIDY_IDLE_SEC = 30.0  # 입력하다 이만큼 멈추면 '작업이 멈춘 틈'�
 # ro 색(본문 Style)과 상태창 색(Settings)은 따로 고른다. 기본은 둘 다 시스템
 PREF_CHOICES = {"material": ("clay", "glass"), "color": ("auto", "light", "dark", "orange"),
                 "panel": ("auto", "light", "dark"), "size": ("small", "medium", "big"),
-                "focus": (True, False), "lang": ("en", "ko"), "companion": (True, False)}
+                "focus": (True, False), "lang": ("en", "ko"), "companion": (True, False), "bubbleq": (True, False)}
 # 화면 언어. 기본은 영어. "source"는 번역하지 않은 원문(테스트가 원문 문구를 본다)이라 설정으로는 고를 수 없다
 LANGS = ("en", "ko", "source")
 
@@ -268,6 +270,9 @@ class PetRuntime:
         self.nudge_handlers["tidy_ready"] = self._open_tidy_scene
         from . import companion
         self.companion = companion.Companion(self.home)   # 하루 동행(docs/COMPANION-DESIGN.md): 말풍선 한 줄. 센서는 동의 뒤에만 들어온다
+        from . import bubbleq
+        self.bq = bubbleq.BubbleQ(self.home, sender=bubbleq.LiveSender()) if self.edition == "mini" else None   # 말풍선 질문(mini 전용). 답은 이 Mac에만 쌓인다
+        self.bq_dragging = False     # 호스트가 알려 주는 펫 드래그 중 여부(메모리에만)
         if self.edition == "pro":
             from . import prowatch
             self.pro = prowatch.ProWatch(self, recover=recover)
@@ -311,6 +316,51 @@ class PetRuntime:
 
     # ---- ro pro 호스트 파이프 ----
     SENSOR_TYPES = ("front", "idle", "capture", "fullscreen", "user_io", "ax")
+
+    # 말풍선 질문(mini): 호스트가 보내는 줄. 센서가 아니라서 동의 창구 앞에서 받는다(켜기·끄기·지우기는 동의와 무관해야 한다)
+    BQ_EVENTS = ("pet_event", "bq_shown", "bq_answer", "bq_dismiss", "bq_consent", "bq_erase", "bq_toggle")
+
+    def on_bq_event(self, kind, ev):
+        from . import bubbleq
+        bq = self.bq
+        if bq is None:
+            return False
+        now = ev.get("t") if isinstance(ev.get("t"), (int, float)) else None
+        pid = str(ev.get("id") or "")
+        if kind == "pet_event":
+            name = ev.get("name")
+            if name in ("drag_start", "drag_end"):
+                self.bq_dragging = name == "drag_start"
+                return True
+            bq.note(name, now=now)
+            return name in bubbleq.HOST_TAGS
+        if kind == "bq_shown":
+            return bq.confirm_shown(pid, now=now)
+        if kind == "bq_answer":
+            res = bq.answer(pid, ev.get("choice"), ev.get("text"), ev.get("latency_ms"), ev.get("mode"),
+                            ev.get("wander"), now=now)
+            if res and res[1]:   # 전송 창구가 있을 때만 '이 답만 보낼까' 한 줄을 묻는다
+                self.send_host({"cmd": "bq_consent", "id": pid})
+            return res is not None
+        if kind == "bq_dismiss":
+            return bq.dismiss(pid, str(ev.get("reason") or "closed"), ev.get("latency_ms"), ev.get("mode"),
+                              ev.get("wander"), now=now) is not None
+        if kind == "bq_consent":
+            if ev.get("send") is True:   # 보내기는 호스트 줄을 읽는 쪽을 막지 않게 따로 돈다
+                threading.Thread(target=bq.consent, args=(pid, True), daemon=True).start()
+            else:
+                bq.consent(pid, False)
+            return True
+        if kind == "bq_erase":
+            return bq.erase()
+        if kind == "bq_toggle":
+            on = ev.get("on") is True
+            self.set_prefs({"bubbleq": on})
+            if on:
+                bq.reenable()
+            self.send_host({"cmd": "bq_state", "on": on})
+            return True
+        return False
 
     def attach_host(self, stdin):
         self._host_in = stdin
@@ -358,6 +408,8 @@ class PetRuntime:
                 home=self.home,
             )
             return bool(res.get("ok") or res.get("skipped"))
+        if kind in self.BQ_EVENTS:
+            return self.on_bq_event(kind, ev)
         if self.pro is None and not moment.listening(self.home):
             return False
         if kind == "ready":
@@ -379,6 +431,8 @@ class PetRuntime:
             activity.push(ev)
             if kind == "idle":
                 self.companion.on_idle(ev.get("seconds", 0), now=ev.get("t"))
+                if self.bq:
+                    self.bq.on_idle(ev.get("seconds", 0), now=ev.get("t"))
             if kind == "idle":
                 self._maybe_tidy_moment(ev)
             if self.tact.on_sensor(ev) and kind == "front" and ev.get("app"):   # 비밀 앱은 위에서 이미 버렸다
@@ -469,6 +523,8 @@ class PetRuntime:
         if act not in ("status", "buy", "auto", "check"):
             return {"ok": False, "error": "Unsupported license action."}
         if act == "buy":   # 'Get pro…': 설치 토큰 해시를 실은 결제 주소. 호스트가 브라우저로 연다
+            if not PURCHASES_OPEN:   # 결제 진입점을 일단 닫았다(2026-12-02). 라이선스 검사·발급 서버 코드는 그대로 둔다
+                return {"ok": False, "error": "Purchases are paused for now."}
             plan = data.get("plan")
             if plan not in licensenet.PLANS:
                 return {"ok": False, "error": "Unsupported plan."}
@@ -617,6 +673,8 @@ class PetRuntime:
         if not clean:
             return {"ok": False, "error": "That setting cannot be saved."}
         config.update(self.home, pet={**self.prefs(), **clean})
+        if self.bq and clean.keys() & {"material", "color", "panel", "size"}:
+            self.bq.note_customized()   # 꾸민 적이 있다는 사실만(무엇으로 바꿨는지는 남기지 않는다)
         return {"ok": True, "prefs": self.prefs()}
 
     def companion_ctx(self):
@@ -628,10 +686,29 @@ class PetRuntime:
     def companion_tick(self, now=None):
         """낼 때가 되면 말풍선 한 줄을 호스트로 보낸다. 호스트가 없으면(브라우저 모드) 화면 상태로만 남는다."""
         ctx = self.companion_ctx()
+        if self.bq and self.bq.pending:   # 질문 말풍선이 떠 있는 동안은 안부를 건네지 않는다
+            return None
         line = self.companion.tick(now=now, ctx=ctx, lang="ko" if ctx["lang"] == "ko" else "en")
         if line:
             self.send_host({"cmd": "say", "id": line["id"], "text": line["text"], "ms": line["ms"]})
+        elif self.bq and self.prefs().get("bubbleq") is not False and not self.companion.snapshot(now)["line"]:
+            self.bubble_question_tick(now, ctx)
         return line
+
+    def push_bq_state(self):
+        """메뉴의 '가끔 물어보기' 체크 표시가 저장값과 맞도록 호스트에 알린다(mini에서만)."""
+        if self.bq:
+            self.send_host({"cmd": "bq_state", "on": self.prefs().get("bubbleq") is not False})
+
+    def bubble_question_tick(self, now, ctx):
+        """말풍선 질문 한 번(mini). 조용하다고 확인된 틈에만 호스트로 보낸다. 호스트가 없으면 아무것도 쓰지 않는다."""
+        t = time.time() if now is None else now
+        cmd = self.bq.tick(now=t, lang="ko" if ctx["lang"] == "ko" else "en", ctx={
+            "secure": ctx["secure"], "dragging": self.bq_dragging, "fullscreen": ctx["fullscreen"],
+            "capture": ctx["capture"], "focus": ctx["focus"]})
+        if cmd and not self.send_host(cmd):
+            self.bq.pending = None
+        return cmd
 
     def companion_api(self, data):
         """말풍선 반응(수락·무시·접기). 모르는 줄·값은 거절한다."""
@@ -1090,6 +1167,10 @@ class PetRuntime:
         else:
             mood = "idle"
             status_line = MOOD_CAPTIONS[mood] if mini else f"오늘 {len(user_today)}건 기록 · 프로젝트 {len(projects)}개"
+
+        if self.bq and mood != getattr(self, "_bq_mood", "idle") and mood in ("anxious", "resolved", "focus"):
+            self.bq.note("face", now=now)   # 표정이 바뀐 순간이 있었다는 사건 이름만
+        self._bq_mood = mood
 
         assigned = records.assignments(self.home)
 
@@ -1666,6 +1747,7 @@ def _companion_watch(runtime, every=5 if os.environ.get("RO_COMPANION_FAST") els
     while True:
         try:
             runtime.companion_tick()
+            runtime.push_bq_state()
         except Exception:
             pass
         time.sleep(every)

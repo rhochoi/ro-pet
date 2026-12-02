@@ -770,9 +770,10 @@ def _checks():
                   for _ in range(3)]
             for p in ps:
                 p.wait(timeout=60)
-            moved = not list(dl.iterdir())
+            files = lambda: {p.name: p.read_bytes() for p in dl.iterdir() if p.is_file()}   # 정리됨 폴더는 Downloads 안에 있다
+            moved = not files()
             subprocess.run([sys.executable, "-c", "from ro import organize as o\no.undo()"], env=env, timeout=60, capture_output=True)
-            return moved and {p.name: p.read_bytes() for p in dl.iterdir()} == before
+            return moved and files() == before
 
     def connect_all_or_nothing():
         # 모양이 다른 settings.json은 계획 단계에서 거르고 손대지 않는다. 되돌리면 설정 내용은 처음과 같다

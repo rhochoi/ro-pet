@@ -2,6 +2,7 @@
 //   POST /polar/webhook  Polar order.paid → 서명 검사 → 산 Mac에 묶은 오프라인 키(ro/license.py) 서명 → KV 보관
 //   GET  /buy            ?plan=yearly|monthly&i=<설치 토큰의 SHA-256 hex> → Polar 결제 세션을 만들어 결제창으로 보낸다
 //   POST /license        {"install": <설치 토큰>} → 그 Mac 몫의 최신 키(없으면 404). 앱이 이 Mac에서 다시 서명을 검사한다
+//   POST /survey         사용자가 "이 답만 보내기"를 누른 말풍선 질문 답 한 건(ro/bubbleq.py 레코드) → D1 SURVEY에 한 줄. 설치 토큰·IP·기기 값은 받지도 저장하지도 않는다
 //
 // 비밀값(wrangler secret put, 저장소·로그 금지):
 //   POLAR_WEBHOOK_SECRET  Polar 웹훅 비밀(whsec_…, 2026-09-08 이후 만든 Standard Webhooks 방식)
@@ -29,6 +30,7 @@ export default {
     if (request.method === "POST" && url.pathname === "/polar/webhook") return webhook(request, env);
     if (request.method === "GET" && url.pathname === "/buy") return buy(url, env);
     if (request.method === "POST" && url.pathname === "/license") return fetchLicense(request, env);
+    if (request.method === "POST" && url.pathname === "/survey") return survey(request, env);
     return new Response("not found", { status: 404 });
   },
 };
@@ -201,4 +203,49 @@ export async function issueKey({ id, iat, exp }, i, env) {
   const pub = await crypto.subtle.importKey("jwk", { kty: "OKP", crv: "Ed25519", x }, { name: "Ed25519" }, false, ["verify"]);
   if (!(await crypto.subtle.verify("Ed25519", pub, sig, msg))) throw new Error("self-check failed");
   return `RO1.${b64url(body)}.${b64url(sig)}`;
+}
+
+// ---- 말풍선 질문 답(익명) ----
+// 앱(ro/bubbleq.py validate_record)과 같은 모양만 받는다. 모르는 키·값이 하나라도 있으면 400으로 버린다.
+// 저장: 받은 날(UTC 날짜)과 답뿐이다. 요청 헤더(IP 등)는 읽지 않고 로그에는 결과 코드만 남긴다.
+const SURVEY_MAX_BODY = 4096;
+const CODE_RE = /^[a-z0-9_]{1,24}$/;
+const RECORD_KEYS = ["schema_version", "question_id", "choice_code", "choice_order", "latency_ms", "dismissed", "free_text", "context"];
+const CONTEXT_KEYS = ["edition", "days_since_install", "display_mode", "wander_enabled", "customized_ever", "time_bucket"];
+const sameKeys = (o, keys) => o && typeof o === "object" && !Array.isArray(o) && Object.keys(o).length === keys.length && keys.every((k) => k in o);
+
+export function checkSurveyRecord(r) {
+  if (!sameKeys(r, RECORD_KEYS)) return null;
+  const c = r.context;
+  if (r.schema_version !== 1 || typeof r.question_id !== "string" || !/^Q\d{2}$/.test(r.question_id)) return null;
+  if (typeof r.dismissed !== "boolean") return null;
+  if (!Number.isInteger(r.latency_ms) || r.latency_ms < 50 || r.latency_ms > 60000) return null;
+  if (!Array.isArray(r.choice_order) || r.choice_order.length > 12 || !r.choice_order.every((x) => typeof x === "string" && CODE_RE.test(x))) return null;
+  if (r.dismissed) {
+    if (r.choice_code !== null || r.free_text !== null) return null;
+  } else {
+    if (typeof r.choice_code !== "string" || !CODE_RE.test(r.choice_code)) return null;
+    if (r.free_text !== null && (typeof r.free_text !== "string" || r.free_text.length > 80 || /[\x00-\x1f\x7f]/.test(r.free_text))) return null;
+  }
+  if (!sameKeys(c, CONTEXT_KEYS)) return null;
+  if (c.edition !== "mini" || !Number.isInteger(c.days_since_install) || c.days_since_install < 0 || c.days_since_install > 3650) return null;
+  if (!["desktop", "menubar"].includes(c.display_mode) || typeof c.wander_enabled !== "boolean" || typeof c.customized_ever !== "boolean") return null;
+  if (!["night", "morning", "afternoon", "evening"].includes(c.time_bucket)) return null;
+  return r;
+}
+
+export async function survey(request, env) {
+  const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+  const raw = await request.text();
+  if (raw.length > SURVEY_MAX_BODY) return new Response("{}", { status: 413, headers });
+  let r;
+  try { r = checkSurveyRecord(JSON.parse(raw)); } catch { r = null; }
+  if (!r) return new Response("{}", { status: 400, headers });
+  if (!env.SURVEY) return new Response("{}", { status: 404, headers });
+  const c = r.context;
+  await env.SURVEY.prepare(
+    "INSERT INTO survey_answers (received_on, question_id, choice_code, choice_order, latency_ms, dismissed, free_text, display_mode, days_since_install, wander_enabled, customized_ever, time_bucket) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+  ).bind(new Date().toISOString().slice(0, 10), r.question_id, r.choice_code, r.choice_order.join(","), r.latency_ms, r.dismissed ? 1 : 0,
+    r.free_text, c.display_mode, c.days_since_install, c.wander_enabled ? 1 : 0, c.customized_ever ? 1 : 0, c.time_bucket).run();
+  return new Response('{"ok":true}', { status: 200, headers });
 }

@@ -34,7 +34,7 @@ from . import config, detect, fsguard, fsutil
 from .mapper import SKIP_DIRS, is_sensitive
 
 DB_NAME = "cards.db"
-DEFAULT_ROOTS = ["~/Downloads", "~/Desktop", "~/Documents", "~/Library/Mobile Documents/com~apple~CloudDocs"]
+DEFAULT_ROOTS = ["~/Downloads", "~/Desktop", "~/Library/Mobile Documents/com~apple~CloudDocs"]
 WALL_LIMIT = 60.0                  # 한 번 훑는 시간 상한(초)
 RSS_LIMIT = 200 * 1024 * 1024      # 바이트
 SHA_MAX = 512 * 1024 * 1024        # 이보다 큰 파일은 해시하지 않는다

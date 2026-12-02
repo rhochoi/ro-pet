@@ -1,6 +1,9 @@
 """pro 라이선스 자동 받기(docs/SITE-PLAN.md '자동 활성화'). ro 안에서 외부로 연락하는 **유일한** 파일이다.
 
-보내는 것: 이 Mac의 무작위 설치 토큰 하나(본문, POST). 파일·경로·이메일·기록은 보내지 않는다.
+보내는 것 두 가지뿐이다.
+  1) 이 Mac의 무작위 설치 토큰 하나(본문, POST). 파일·경로·이메일·기록은 보내지 않는다.
+  2) 사용자가 "이 답만 보내기"를 누른 말풍선 질문 답 한 건(`send_survey`). bubbleq.validate_record의 화이트리스트 레코드이고
+     설치 토큰·IP·기기 식별값은 싣지 않는다. 누르기 전에는 아무것도 나가지 않는다.
 받는 것: 서명된 라이선스 키. 받은 키는 ro/license.py가 서명과 이 Mac 것인지를 검사한 뒤에만 저장한다.
 연락하는 때: 사용자가 'Get pro…'로 결제를 시작한 뒤 잠시(구매 대기), 그리고 그 Mac이 pro인 동안과 끝난 뒤 30일까지 하루 한 번(구독 갱신).
 끄기: `auto(False)` → 스스로는 연락하지 않는다(사용자가 '지금 확인'을 누를 때만).
@@ -88,6 +91,14 @@ def _post(url, body, timeout):
         return e.code, b""
     except (OSError, ValueError):
         return None, b""
+
+
+def send_survey(record, timeout=10, post=_post):
+    """사용자가 승인한 말풍선 질문 답 한 건을 발급기의 /survey로 보낸다. 반환: 받았으면 True. 설치 토큰은 싣지 않는다."""
+    if not _issuer():
+        return False
+    status, _ = post(f"{_issuer()}/survey", record, timeout)
+    return status == 200
 
 
 def fetch(home=None, timeout=10, post=_post):

@@ -34,7 +34,7 @@ class CliOrganizeTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("아무것도 옮기지 않았습니다", r.stdout)
         self.assertTrue(self.f.exists())
-        moved = self.home / "Documents" / "정리됨" / "재무" / "2026-01-02_영수증.txt"
+        moved = self.home / "Downloads" / "정리됨" / "재무" / "2026-01-02_영수증.txt"
 
         r = self.ro("organize", "apply", "--category", "재무")
         self.assertEqual(r.returncode, 0, r.stderr)

@@ -414,6 +414,12 @@ let roKorean: [String: String] = [
     "Call to bottom right": "오른쪽 아래로 부르기", "Check for updates…": "업데이트 확인…", "Quit ro pet": "ro 종료",
     "Relaxed": "여유", "Steady": "보통", "Busy": "바쁨", "Overheating": "과열",
     "Loading today's records": "불러오는 중", "Measuring CPU": "CPU 측정 중",
+    // BQ-STRINGS-BEGIN
+    "ro's questions": "ro의 질문", "Ask me things sometimes": "가끔 물어보기", "Show my answers…": "내 답 보기…",
+    "Export my answers…": "내 답 내보내기…", "Erase my answers…": "내 답 지우기…",
+    "Erase every saved answer? This can't be undone.": "저장된 답을 모두 지울까요? 되돌릴 수 없어요.",
+    "Erase": "지우기", "Keep them": "그대로 두기", "No saved answers yet.": "저장된 답이 없어요.",
+    // BQ-STRINGS-END
     "Moved to the menu bar": "메뉴 막대로 옮겼어요", "Drag the icon down to bring it back": "아이콘을 아래로 끌면 다시 나와요",
     "The menu bar is full": "메뉴 막대에 자리가 없어요",
     "The icon would hide behind the notch, so ro stayed on the desktop": "아이콘이 노치에 가려져서 데스크톱에 남겨 뒀어요",
@@ -1271,6 +1277,11 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         case "say":   // 하루 동행: 글자만 있는 말풍선. 버튼·입력은 없고 마우스는 통과한다
             guard let id = cmd["id"] as? String, let text = cmd["text"] as? String, !id.isEmpty else { return }
             showSay(text: text, ms: cmd["ms"] as? Int ?? 6000)
+        case "bq_show": showAsk(cmd)          // 말풍선 질문(mini): Python이 조용하다고 확인한 틈에만 온다
+        case "bq_consent": askConsent()       // 전송 창구가 있고 방금 답했을 때만 온다
+        case "bq_state":
+            bqOn = (cmd["on"] as? Bool) ?? true
+            bqToggleItem?.state = bqOn ? .on : .off
         case "palette":   // 사용자가 토스트의 '파일 찾기'를 누른 뒤에만 온다
             openPalette()
         default:
@@ -1624,6 +1635,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         var inZone = false
         var lastProgress: CGFloat = 0
         isDragging = true
+        bqPetEvent("drag_start")
         refreshInteractSignal()
 
         if fromPet {
@@ -1705,12 +1717,15 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
                 timer.invalidate()
                 self.dragTimer = nil
                 self.isDragging = false
+                self.bqPetEvent("drag_end")
+                if fromPet { self.bqPetEvent("click") }   // 만지거나 끈 직후라는 사실만
                 self.refreshInteractSignal()
                 if inZone {
                     self.dockToMenubar(returnOrigin: startOrigin)
                     return
                 }
                 if moved && self.mode == .desktop { self.savePosition(delay: 0.5) }  // 낙하가 끝난 자리
+                if moved && self.nearScreenEdge() { self.bqPetEvent("edge_move") }
                 if fromPet {
                     // 놓으면 중력(2400px/s²)으로 조금 떨어진다. 놓은 자리에서 멀어지지 않게 최대 24px
                     let fall = moved ? self.startFall() : 0
@@ -1857,28 +1872,39 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     private var sayPanel: NSPanel?
     private var sayTimer: Timer?
 
-    private func hideSay() {
+    private func hideSay(animated: Bool = false) {
         sayTimer?.invalidate()
         sayTimer = nil
-        sayPanel?.orderOut(nil)
+        let old = sayPanel
         sayPanel = nil
+        guard let old = old else { return }
+        if animated {   // 말풍선이 제 시간이 다 돼 사라질 때만 0.16초 옅어진다. 바로 닫아야 할 때(상태창 열림 등)는 즉시
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.16
+                old.animator().alphaValue = 0
+            }, completionHandler: { old.orderOut(nil) })
+        } else {
+            old.orderOut(nil)
+        }
     }
 
     private func showSay(text: String, ms: Int) {
         hideSay()
-        guard !bubbleOpen, panel.isVisible, !text.isEmpty else { return }
+        guard !bubbleOpen, askPanel == nil, panel.isVisible, !text.isEmpty else { return }
+        // 모양: 꼬리 없는 둥근 사각형 한 덩어리(시안 v7 흑백). 글자 폭 최대 250, 안쪽 여백 14×10, 모서리 14
         let font = NSFont.systemFont(ofSize: 13)
-        let maxW: CGFloat = 250, tail: CGFloat = 9, padX: CGFloat = 14, padY: CGFloat = 10
+        let maxW: CGFloat = 250, gap: CGFloat = 11, padX: CGFloat = 14, padY: CGFloat = 10
         let r = (text as NSString).boundingRect(with: NSSize(width: maxW, height: 400),
                                                 options: [.usesLineFragmentOrigin], attributes: [.font: font])
         let full = NSSize(width: ceil(r.width) + 2, height: ceil(r.height))
-        let size = NSSize(width: full.width + padX * 2 + tail, height: full.height + padY * 2)
+        let size = NSSize(width: full.width + padX * 2, height: full.height + padY * 2)
         let label = NSTextField(wrappingLabelWithString: "")
         label.font = font
-        label.textColor = .labelColor
-        label.frame = NSRect(x: 0, y: padY, width: full.width, height: full.height)
+        label.textColor = NSColor(name: nil) { a in   // 라이트는 순검정, 다크는 순흰색
+            a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor.white : NSColor.black
+        }
+        label.frame = NSRect(x: padX, y: padY, width: full.width, height: full.height)   // 풍선 크기는 처음부터 문장 전체에 맞춘다
         let view = SayBubbleView(frame: NSRect(origin: .zero, size: size))
-        view.tail = tail
         view.addSubview(label)
         let bubble = NSPanel(contentRect: NSRect(origin: .zero, size: size),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -1891,24 +1917,21 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         bubble.contentView = view
         sayPanel = bubble
 
-        func place() {   // 펫을 따라다닌다. 오른쪽에 자리가 없으면 왼쪽(꼬리도 반대편)
+        func place() {   // 펫을 따라다닌다. 오른쪽에 자리가 없으면 왼쪽
             let vf = (panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
             let pf = panel.frame
-            var x = pf.maxX + 2
-            var tailLeft = true
-            if x + size.width > vf.maxX - 6 { x = pf.minX - size.width - 2; tailLeft = false }
+            var x = pf.maxX + gap
+            if x + size.width > vf.maxX - 6 { x = pf.minX - size.width - gap }
             let y = min(max(pf.midY - size.height / 2, vf.minY + 6), vf.maxY - size.height - 6)
             bubble.setFrameOrigin(NSPoint(x: x, y: y))
-            if view.tailLeft != tailLeft {
-                view.tailLeft = tailLeft
-                label.frame.origin.x = padX + (tailLeft ? tail : 0)
-                view.needsDisplay = true
-                bubble.invalidateShadow()
-            }
         }
-        label.frame.origin.x = padX + tail
         place()
+        bubble.alphaValue = 0
         bubble.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { ctx in   // 나타날 때 0.16초 동안 옅은 데서 진하게
+            ctx.duration = 0.16
+            bubble.animator().alphaValue = 1
+        }
         var typed = 0
         let chars = Array(text)
         let started = Date()
@@ -1923,7 +1946,331 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
                 label.stringValue = String(chars[0..<typed])
             }
             place()
-            if Date().timeIntervalSince(started) * 1000 > Double(ms) { self.hideSay() }
+            if Date().timeIntervalSince(started) * 1000 > Double(ms) { self.hideSay(animated: true) }
+        }
+    }
+
+    // MARK: 말풍선 질문(mini). 탭 한 번으로 답하는 작은 말풍선. 호스트는 그리기·시간 재기만 하고,
+    // 무엇을 물을지·검사·저장은 Python(bubbleq.py)이 한다. 답·닫기는 코드 이름만 알린다
+    private var bqOn = true
+    private var bqToggleItem: NSMenuItem?
+    private var askPanel: NSPanel?
+    private var askTimer: Timer?
+    private var askId = ""
+    private var askShownAt = Date()
+    private var askCmd: [String: Any] = [:]
+    private var askChoices: [String] = []
+    private var askPhase = 0                 // 0 묻는 중 · 1 답함(승인 질문이 올 수 있음) · 2 승인 질문 · 3 끝
+    private var askPhaseAt = Date()
+    private var askField: AskField?
+
+    private func bqEmit(_ type: String, _ extra: [String: Any] = [:]) {
+        var d: [String: Any] = ["type": type, "id": askId, "mode": mode == .menubar ? "menubar" : "desktop", "wander": wanderEnabled]
+        for (k, v) in extra { d[k] = v }
+        ProSensor.shared.emit(d)
+    }
+
+    private func bqPetEvent(_ name: String) {
+        ProSensor.shared.emit(["type": "pet_event", "name": name])   // 이름만. 내용·위치는 보내지 않는다
+    }
+
+    private func nearScreenEdge() -> Bool {
+        let vf = (panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let f = panel.frame
+        return f.minX - vf.minX < 24 || vf.maxX - f.maxX < 24
+    }
+
+    private func askDark() -> Bool { NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
+
+    private func askLabel(_ s: String, width: CGFloat) -> NSTextField {
+        let l = NSTextField(wrappingLabelWithString: s)
+        l.font = NSFont.systemFont(ofSize: 13)
+        l.textColor = askDark() ? .white : .black
+        l.preferredMaxLayoutWidth = width
+        l.translatesAutoresizingMaskIntoConstraints = false
+        l.widthAnchor.constraint(equalToConstant: width).isActive = true
+        return l
+    }
+
+    private func askPill(_ title: String, primary: Bool, width: CGFloat? = nil, action: Selector, tag: Int = 0) -> NSButton {
+        let dark = askDark()
+        let ink = primary ? (dark ? NSColor.black : NSColor.white) : (dark ? NSColor.white : NSColor.black)
+        let fill = primary ? (dark ? NSColor.white : NSColor.black) : (dark ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.09))
+        let attr = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: ink])
+        let b = NSButton(title: title, target: self, action: action)
+        b.isBordered = false
+        b.tag = tag
+        b.wantsLayer = true
+        b.layer?.cornerRadius = 14
+        b.layer?.backgroundColor = fill.cgColor
+        b.attributedTitle = attr
+        b.translatesAutoresizingMaskIntoConstraints = false
+        b.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        b.widthAnchor.constraint(equalToConstant: width ?? (ceil(attr.size().width) + 28)).isActive = true
+        return b
+    }
+
+    private func askRow(_ views: [NSView]) -> NSStackView {
+        let s = NSStackView(views: views)
+        s.orientation = .horizontal
+        s.spacing = 8
+        s.alignment = .centerY
+        return s
+    }
+
+    /// 말풍선 안을 rows로 채운다(없으면 패널을 만들고, 있으면 내용을 바꾼다). 크기는 내용에 맞춘다
+    private func layoutAsk(_ rows: [NSView]) {
+        let inner: CGFloat = 250
+        let width = inner + 28
+        let container = SayBubbleView(frame: NSRect(x: 0, y: 0, width: width, height: 120))
+        let stack = NSStackView(views: rows)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 10, left: 14, bottom: 10, right: 14)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: container.topAnchor),
+        ])
+        container.layoutSubtreeIfNeeded()
+        let size = NSSize(width: width, height: ceil(stack.fittingSize.height))
+        container.setFrameSize(size)
+        if askPanel == nil {
+            let p = AskPanel(contentRect: NSRect(origin: .zero, size: size),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.level = .statusBar
+            p.hidesOnDeactivate = false
+            p.becomesKeyOnlyIfNeeded = true
+            p.collectionBehavior = [.transient, .canJoinAllSpaces, .stationary]
+            askPanel = p
+        }
+        askPanel?.contentView = container
+        askPanel?.setContentSize(size)
+        placeAsk()
+    }
+
+    private func placeAsk() {
+        guard let p = askPanel else { return }
+        let vf = (panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let pf = panel.frame
+        let size = p.frame.size
+        var x = pf.maxX + 11
+        if x + size.width > vf.maxX - 6 { x = pf.minX - size.width - 11 }
+        let y = min(max(pf.midY - size.height / 2, vf.minY + 6), vf.maxY - size.height - 6)
+        p.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+
+    private func showAsk(_ cmd: [String: Any]) {
+        // 조용하다고 확인되지 않으면 띄우지 않는다(하루 슬롯도 쓰지 않는다: '보였다'고 알릴 때만 센다)
+        guard bqOn, askPanel == nil, sayPanel == nil, !bubbleOpen, !isDragging, panel.isVisible,
+              !interactSignal.secure, !interactSignal.typing,
+              let id = cmd["id"] as? String, let text = cmd["text"] as? String, !id.isEmpty else { return }
+        let ui = cmd["ui"] as? [String: String] ?? [:]
+        let kind = cmd["kind"] as? String ?? "choice"
+        let choices = (cmd["choices"] as? [[String: String]] ?? []).filter { $0["code"] != nil && $0["text"] != nil }
+        askId = id
+        askCmd = cmd
+        askChoices = choices.compactMap { $0["code"] }
+        askPhase = 0
+        askShownAt = Date()
+        askPhaseAt = Date()
+        askField = nil
+        var rows: [NSView] = []
+        let close = NSButton(title: "×", target: self, action: #selector(askClose))
+        close.isBordered = false
+        close.font = NSFont.systemFont(ofSize: 15)
+        close.contentTintColor = askDark() ? .white : .black
+        close.setAccessibilityLabel(ui["close"] ?? "Close")
+        close.translatesAutoresizingMaskIntoConstraints = false
+        close.widthAnchor.constraint(equalToConstant: 28).isActive = true
+        close.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        rows.append(askRow([askLabel(text, width: 214), close]))
+        if kind == "text" {
+            let f = AskField(frame: .zero)
+            f.maxLen = cmd["max_len"] as? Int ?? 40
+            f.placeholderString = ui["input_hint"] ?? ""
+            f.font = NSFont.systemFont(ofSize: 13)
+            f.target = self
+            f.action = #selector(askTextDone)
+            f.translatesAutoresizingMaskIntoConstraints = false
+            f.widthAnchor.constraint(equalToConstant: 250).isActive = true
+            f.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            askField = f
+            rows.append(f)
+            var pills: [NSView] = [askPill(ui["input_send"] ?? "Done", primary: true, action: #selector(askTextDone))]
+            for (i, c) in choices.enumerated() {
+                pills.append(askPill(c["text"] ?? "", primary: false, action: #selector(askChoice(_:)), tag: i))
+            }
+            pills.append(askPill(ui["skip"] ?? "Skip", primary: false, action: #selector(askSkip)))
+            rows.append(askRow(pills))
+        } else {
+            for (i, c) in choices.enumerated() {
+                rows.append(askPill(c["text"] ?? "", primary: false, width: 250, action: #selector(askChoice(_:)), tag: i))
+            }
+        }
+        layoutAsk(rows)
+        guard let p = askPanel else { return }
+        p.alphaValue = 0
+        p.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.16
+            p.animator().alphaValue = 1
+        }
+        askShownAt = Date()
+        bqEmit("bq_shown")   // 여기서부터 Python이 하루 슬롯과 30일 재노출 금지를 센다
+        askTimer?.invalidate()
+        askTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in self?.askTick() }
+    }
+
+    private func askTick() {
+        guard askPanel != nil else { askTimer?.invalidate(); askTimer = nil; return }
+        placeAsk()
+        let phaseAge = Date().timeIntervalSince(askPhaseAt)
+        switch askPhase {
+        case 0:
+            if bubbleOpen || isDragging { askDismiss("closed") }   // 펫을 잡거나 상태창을 열면 조용히 접는다. 무시가 아니라 닫음이라 오래 보였다면 연속 횟수에 안 센다
+            else if Date().timeIntervalSince(askShownAt) > 30 { askDismiss("timeout") }
+        case 1:
+            if phaseAge > 1.2 { askFinish() }
+        case 2:
+            if phaseAge > 20 { bqEmit("bq_consent", ["send": false]); askFinish() }
+        default:
+            break
+        }
+    }
+
+    private func askFinish() {
+        askTimer?.invalidate()
+        askTimer = nil
+        askPhase = 3
+        let old = askPanel
+        askPanel = nil
+        askField = nil
+        guard let p = old else { return }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.16
+            p.animator().alphaValue = 0
+        }, completionHandler: { p.orderOut(nil) })
+    }
+
+    private func askDismiss(_ reason: String) {
+        guard askPhase == 0 else { return }
+        let ms = Int(Date().timeIntervalSince(askShownAt) * 1000)
+        bqEmit("bq_dismiss", ["reason": reason, "latency_ms": ms])
+        askFinish()
+    }
+
+    private func askAnswer(_ code: String, text: String? = nil) {
+        guard askPhase == 0, askPanel != nil else { return }
+        let ms = Int(Date().timeIntervalSince(askShownAt) * 1000)
+        var extra: [String: Any] = ["choice": code, "latency_ms": ms]
+        if let t = text { extra["text"] = t }
+        bqEmit("bq_answer", extra)
+        askPhase = 1
+        askPhaseAt = Date()
+        let ui = askCmd["ui"] as? [String: String] ?? [:]
+        layoutAsk([askLabel(ui["done"] ?? "Thanks!", width: 250)])
+    }
+
+    /// Python이 '이 답만 보낼까' 승인 한 줄을 요청했다(전송 창구가 있을 때만 온다)
+    private func askConsent() {
+        guard askPanel != nil, askPhase == 1 else { return }
+        let ui = askCmd["ui"] as? [String: String] ?? [:]
+        askPhase = 2
+        askPhaseAt = Date()
+        layoutAsk([askLabel(ui["ask_send"] ?? "", width: 250),
+                   askRow([askPill(ui["send_yes"] ?? "Yes", primary: true, action: #selector(askConsentYes)),
+                           askPill(ui["send_no"] ?? "No", primary: false, action: #selector(askConsentNo))])])
+    }
+
+    @objc private func askChoice(_ sender: NSButton) {
+        guard sender.tag >= 0, sender.tag < askChoices.count else { return }
+        askAnswer(askChoices[sender.tag])
+    }
+    @objc private func askTextDone() {
+        let t = (askField?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        askAnswer(t.isEmpty ? "skip" : "text", text: t.isEmpty ? nil : t)
+    }
+    @objc private func askSkip() { askAnswer("skip") }
+    @objc private func askClose() { askDismiss("closed") }
+    @objc private func askConsentYes() { bqEmit("bq_consent", ["send": true]); askFinish() }
+    @objc private func askConsentNo() { bqEmit("bq_consent", ["send": false]); askFinish() }
+
+    // ---- 설정 메뉴: 끄기 · 내 답 보기 · 내보내기 · 지우기 ----
+    private var bqFileURL: URL { URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".ro/bubble-survey.jsonl") }
+
+    @objc private func bqToggle() {
+        let on = !bqOn
+        bqOn = on
+        bqToggleItem?.state = on ? .on : .off
+        if !on, askPanel != nil { askDismiss("closed") }
+        ProSensor.shared.emit(["type": "bq_toggle", "on": on])
+    }
+
+    private func bqAnswerLines() -> [String] {
+        guard let raw = try? String(contentsOf: bqFileURL, encoding: .utf8) else { return [] }
+        var out: [String] = []
+        for line in raw.split(separator: "\n") {
+            guard let d = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
+            let q = d["question_id"] as? String ?? "?"
+            let ms = d["latency_ms"] as? Int ?? 0
+            if d["dismissed"] as? Bool == true { out.append("\(q) · — · \(ms) ms"); continue }
+            var s = "\(q) · \(d["choice_code"] as? String ?? "?")"
+            if let t = d["free_text"] as? String { s += " · “\(t)”" }
+            out.append(s + " · \(ms) ms")
+        }
+        return out
+    }
+
+    @objc private func bqShowAnswers() {
+        let lines = bqAnswerLines()
+        let alert = NSAlert()
+        alert.messageText = L("ro's questions")
+        if lines.isEmpty {
+            alert.informativeText = L("No saved answers yet.")
+        } else {
+            let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: 380, height: 220))
+            tv.isEditable = false
+            tv.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+            tv.string = lines.suffix(60).joined(separator: "\n")
+            let sv = NSScrollView(frame: tv.frame)
+            sv.hasVerticalScroller = true
+            sv.documentView = tv
+            alert.accessoryView = sv
+        }
+        alert.runModal()
+    }
+
+    @objc private func bqExport() {
+        guard let data = try? Data(contentsOf: bqFileURL), !data.isEmpty else {
+            let a = NSAlert()
+            a.messageText = L("No saved answers yet.")
+            a.runModal()
+            return
+        }
+        let sp = NSSavePanel()
+        sp.title = L("Export my answers…")
+        sp.nameFieldStringValue = "ro-answers.jsonl"
+        sp.begin { resp in
+            guard resp == .OK, let url = sp.url else { return }
+            try? data.write(to: url, options: .atomic)   // 사용자가 고른 곳에만 쓴다
+        }
+    }
+
+    @objc private func bqErase() {
+        let a = NSAlert()
+        a.alertStyle = .warning
+        a.messageText = L("Erase every saved answer? This can't be undone.")
+        a.addButton(withTitle: L("Erase"))
+        a.addButton(withTitle: L("Keep them"))
+        if a.runModal() == .alertFirstButtonReturn {
+            ProSensor.shared.emit(["type": "bq_erase"])
         }
     }
 
@@ -2113,6 +2460,26 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         langRoot.submenu = langMenu
         menu.addItem(langRoot)
 
+        // 말풍선 질문(mini): 끄기 · 내 답 보기 · 내보내기 · 지우기. 언어와 같은 설정 메뉴에 둔다
+        if miniEdition {
+            let qMenu = NSMenu()
+            let onItem = NSMenuItem(title: L("Ask me things sometimes"), action: #selector(bqToggle), keyEquivalent: "")
+            onItem.target = self
+            onItem.state = bqOn ? .on : .off
+            bqToggleItem = onItem
+            qMenu.addItem(onItem)
+            qMenu.addItem(NSMenuItem.separator())
+            for (title, sel) in [("Show my answers…", #selector(bqShowAnswers)), ("Export my answers…", #selector(bqExport)),
+                                 ("Erase my answers…", #selector(bqErase))] {
+                let it = NSMenuItem(title: L(title), action: sel, keyEquivalent: "")
+                it.target = self
+                qMenu.addItem(it)
+            }
+            let qRoot = NSMenuItem(title: L("ro's questions"), action: nil, keyEquivalent: "")
+            qRoot.submenu = qMenu
+            menu.addItem(qRoot)
+        }
+
         wanderItem = NSMenuItem(title: L("Wander"), action: #selector(toggleWander), keyEquivalent: "w")
         wanderItem.target = self
         wanderItem.state = wanderEnabled ? .on : .off
@@ -2195,6 +2562,19 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
             focusMenuItem = fItem
             m.addItem(fItem)
         }
+
+        // 언어: 설정 메뉴와 같은 EN / KO. 이 메뉴는 열 때마다 다시 만들어지므로 체크 표시는 지금 저장값을 그대로 읽는다
+        let langMenu = NSMenu()
+        for (label, value) in [("EN", "en"), ("KO", "ko")] {
+            let item = NSMenuItem(title: label, action: #selector(selectLook(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = ["lang", value]
+            item.state = lookPrefs["lang"] == value ? .on : .off
+            langMenu.addItem(item)
+        }
+        let langRoot = NSMenuItem(title: L("Language"), action: nil, keyEquivalent: "")
+        langRoot.submenu = langMenu
+        m.addItem(langRoot)
 
         m.addItem(NSMenuItem.separator())
         let qItem = NSMenuItem(title: L("Quit ro pet"), action: #selector(quitApp), keyEquivalent: "q")
@@ -2610,6 +2990,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
             var frame = self.panel.frame
             frame.origin = self.snapped(self.clampOrigin(NSPoint(x: startX + x, y: frame.origin.y), size: frame.size))
             self.panel.setFrameOrigin(frame.origin)
+            if done { self.bqPetEvent("wander_end") }
             return !done
         }
     }
@@ -3117,6 +3498,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         webView.evaluateJavaScript("window.petReact ? window.petReact('\(kind.rawValue)') : false") { [weak self] result, _ in
             guard !preview, (result as? Bool) == true else { return }
             self?.reactGate.succeeded(kind, at: ProcessInfo.processInfo.systemUptime)
+            self?.bqPetEvent("reaction")
         }
     }
 
@@ -3692,26 +4074,28 @@ if sensorOnlyArg {
 
 
 /// 하루 동행 말풍선 몸체: 둥근 사각형 + 펫 쪽 꼬리. 밝은/어두운 모드에 맞춰 면과 테두리를 칠한다.
+/// 질문 말풍선 패널: 눌러서 답한다. 글자를 쓸 때만 키 창이 되고(becomesKeyOnlyIfNeeded) 버튼은 일하던 앱의 포커스를 뺏지 않는다
+final class AskPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+/// 글자 수 제한이 있는 한 줄 입력(최대 길이를 넘기면 자른다)
+final class AskField: NSTextField {
+    var maxLen = 40
+    override func textDidChange(_ notification: Notification) {
+        super.textDidChange(notification)
+        if stringValue.count > maxLen { stringValue = String(stringValue.prefix(maxLen)) }
+    }
+}
+
 final class SayBubbleView: NSView {
-    var tail: CGFloat = 9
-    var tailLeft = true
     override var isFlipped: Bool { false }
     override func draw(_ dirtyRect: NSRect) {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let body = NSRect(x: tailLeft ? tail : 0, y: 0, width: bounds.width - tail, height: bounds.height)
-        let path = NSBezierPath(roundedRect: body, xRadius: 14, yRadius: 14)
-        let ty = min(max(bounds.midY, 22), bounds.height - 22)   // 꼬리는 가운데, 짧은 풍선이어도 모서리에 걸리지 않게
-        let edge = tailLeft ? body.minX : body.maxX
-        let tip = tailLeft ? 0 : bounds.width
-        path.move(to: NSPoint(x: edge, y: ty + 7))
-        path.line(to: NSPoint(x: tip, y: ty))
-        path.line(to: NSPoint(x: edge, y: ty - 7))
-        path.close()
-        (dark ? NSColor(srgbRed: 0.17, green: 0.16, blue: 0.15, alpha: 0.96)
-              : NSColor(srgbRed: 0.99, green: 0.98, blue: 0.96, alpha: 0.97)).setFill()
-        path.fill()
-        (dark ? NSColor(white: 1, alpha: 0.14) : NSColor(white: 0, alpha: 0.12)).setStroke()
-        path.lineWidth = 1
-        path.stroke()
+        // 꼬리 없는 둥근 사각형. 흑백 반투명 면, 윤곽선 없음(그림자는 패널이 그린다).
+        // 시안은 뒤 흐림 14px를 쓰지만 여기는 흐림이 없어서, 글자가 읽히도록 시안(0.70/0.68)보다 진하게 둔다
+        (dark ? NSColor(white: 0, alpha: 0.86) : NSColor(white: 1, alpha: 0.90)).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
     }
 }

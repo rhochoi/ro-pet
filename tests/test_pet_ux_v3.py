@@ -61,6 +61,9 @@ class UxV3ArchitectureAndIdleTests(unittest.TestCase):
         block = swift[swift.index("private func buildPetContextMenu()"):swift.index("@objc private func toggleFocusFromMenu()")]
         for item in ('"Open panel"', '"Close panel"', '"Send to menu bar"', '"Stop walking"', '"Walk again"', '"Turn on focus mode"', '"Quit ro pet"'):
             self.assertIn(item, block)
+        # 언어(EN / KO)는 이 메뉴에도 있다. 선택은 설정 메뉴와 같은 selectLook 길로 저장한다
+        self.assertIn('L("Language")', block)
+        self.assertIn('representedObject = ["lang", value]', block)
         for ko in ("열어보기", "메뉴 막대에 올려두기", "걷기 멈추기", "다시 걷기", "방해 금지 켜기", "방해 금지 끄기", "ro 종료"):
             self.assertIn(ko, swift)
         self.assertIn('} else if type == "panelWidth" {', swift)

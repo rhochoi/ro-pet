@@ -19,7 +19,7 @@ from . import config, find, findeval, findsignals, log, moment
 COVIEW_WINDOW_SEC = 600
 TEMP_SUFFIXES = (".crdownload", ".part", ".download", ".tmp")
 
-LABELS = dict(zip(findeval.DEFAULT_ROOTS, ("Downloads", "Documents", "Desktop", "iCloud Drive")))
+LABELS = dict(zip(findeval.DEFAULT_ROOTS, ("Downloads", "Desktop", "iCloud Drive")))
 MAX_QUESTION = 300
 DOWNLOAD_NEEDED = "내려받기 필요"
 SESSION_TTL = 30 * 60
