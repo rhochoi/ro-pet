@@ -1,68 +1,48 @@
-// Home only. Sends nothing anywhere and stores nothing. Words come from data-* attributes so EN and KO share this file.
+// Home page glue: counts the reactions you found, opens a pretend app window, the "busy Mac" slider,
+// and on phones copies this page's address so it can be opened on a Mac. Sends nothing, stores nothing.
 (function () {
   "use strict";
-  // Same threshold as the app: typing counts until 2.5 s after the last key (ro/pet_mac.swift IdleTracker.typingBelow).
-  var TYPING_MS = 2500;
-  var EYES_OPEN = [[57, 11.08, 12.67, 25.33, 6.33], [82.33, 14.25, 11.08, 20.58, 5.54]];
-  var EYES_THINK = [[52.25, 20.58, 22.17, 7.92, 3.96], [79.17, 21.38, 17.42, 7.13, 3.56]];
+  var TOTAL = 6;
+  var dots = document.querySelectorAll(".dots i");
+  var count = document.querySelector("[data-count]");
+  var unlock = document.querySelector("[data-unlock]");
+  var topCta = document.querySelector("[data-top-cta]");
+  document.addEventListener("ro:found", function (e) {
+    var n = e.detail.count, card = document.querySelector('[data-try="' + e.detail.key + '"]');
+    if (card) card.classList.add("done");
+    for (var i = 0; i < dots.length; i++) dots[i].classList.toggle("on", i < n);
+    if (count) count.textContent = n;
+    if (n >= 3) {
+      if (unlock) unlock.hidden = false;
+      if (topCta && topCta.dataset.after) topCta.textContent = topCta.dataset.after;
+    }
+  });
 
-  var demo = document.querySelector("[data-try]");
-  if (demo) {
-    var pace = demo.querySelector(".pace");
-    var eyes = demo.querySelectorAll(".pace .ro-e");
-    var field = demo.querySelector(".field");
-    var status = demo.querySelector(".status");
-    var hold = demo.querySelector(".hold");
-    var flag = document.querySelector("[data-flag]");
-    var typing = false, held = false, timer = 0;
+  var app = document.querySelector("[data-act=app]");
+  if (app) app.addEventListener("click", function () {
+    var r = app.getBoundingClientRect(), w = document.createElement("div");
+    w.className = "popwin";
+    w.style.left = Math.max(12, Math.min(window.innerWidth - 232, r.left)) + "px";
+    w.style.top = Math.max(80, r.top - 160) + "px";
+    document.body.appendChild(w);
+    setTimeout(function () { w.remove(); }, 2700);
+    if (window.RO_HOME) window.RO_HOME.appOpened();
+  });
+  var cpu = document.querySelector("[data-act=cpu]");
+  var cpuOut = document.querySelector("[data-cpu]");
+  if (cpu) cpu.addEventListener("input", function () {
+    if (cpuOut) cpuOut.textContent = cpu.value + "%";
+    if (window.RO_HOME) window.RO_HOME.setBusy(+cpu.value);
+  });
 
-    var setEyes = function (set) {
-      for (var i = 0; i < eyes.length; i++) {
-        var e = set[i];
-        eyes[i].setAttribute("x", e[0]); eyes[i].setAttribute("y", e[1]);
-        eyes[i].setAttribute("width", e[2]); eyes[i].setAttribute("height", e[3]); eyes[i].setAttribute("rx", e[4]);
-      }
-    };
-    var render = function () {
-      pace.classList.toggle("stop", typing || held);
-      pace.classList.toggle("held", held);
-      setEyes(typing ? EYES_THINK : EYES_OPEN);
-      status.textContent = held ? demo.dataset.held : (typing ? demo.dataset.typing : demo.dataset.idle);
-      if (flag) {
-        flag.textContent = typing ? flag.dataset.yes : flag.dataset.no;
-        flag.className = typing ? "yes" : "off";
-      }
-    };
-    field.addEventListener("keydown", function () {
-      clearTimeout(timer);
-      if (!typing) { typing = true; render(); }
-      timer = setTimeout(function () { typing = false; render(); }, TYPING_MS);
-    });
-    var grab = function (e) { e.preventDefault(); held = true; render(); };
-    var drop = function () { if (held) { held = false; render(); } };
-    hold.addEventListener("pointerdown", grab);
-    hold.addEventListener("pointerup", drop);
-    hold.addEventListener("pointerleave", drop);
-    hold.addEventListener("pointercancel", drop);
-    render();
-  }
-
-  // Phones: copy this page's address so it can be opened on a Mac. Only the address, never anything else.
-  var copy = document.querySelector("[data-copy]");
-  if (copy) {
-    var label = copy.querySelector("[data-label]");
-    var idle = label.textContent;
+  var copies = document.querySelectorAll("[data-copy]");
+  Array.prototype.forEach.call(copies, function (copy) {
+    var label = copy.querySelector("[data-label]"), idle = label.textContent;
     copy.addEventListener("click", function () {
       var url = location.origin + location.pathname;
-      var done = function () {
-        label.textContent = copy.dataset.done;
-        setTimeout(function () { label.textContent = idle; }, 2500);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(url).then(done, function () { window.prompt(copy.dataset.manual, url); });
-      } else {
-        window.prompt(copy.dataset.manual, url);
-      }
+      var done = function () { label.textContent = copy.dataset.done; setTimeout(function () { label.textContent = idle; }, 2500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { window.prompt(copy.dataset.manual, url); });
+      else window.prompt(copy.dataset.manual, url);
     });
-  }
+  });
 })();

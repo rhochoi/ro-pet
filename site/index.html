@@ -3,113 +3,130 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ro, a desktop pet for your Mac</title>
-<meta name="description" content="ro is a quiet desktop pet for macOS. It wanders while you work, stops when you type, and says hi. Free.">
+<title>ro, a tiny pet that lives on your Mac</title>
+<meta name="description" content="ro is a free desktop pet for macOS. It wanders your desktop while you work and stops when you type. Try it on this page.">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#000000">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="alternate" hreflang="ko" href="ko/">
 <link rel="stylesheet" href="assets/home.css">
 <script src="assets/home.js" defer></script>
+<script src="assets/ro-home.js" defer></script>
 </head>
 <body>
-<header class="wrap top">
+<header class="top"><div class="wrap">
   <a class="brand" href=""><svg class="ro-mark" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="57" y="11.08" width="12.67" height="25.33" rx="6.33"/><rect class="ro-e" x="82.33" y="14.25" width="11.08" height="20.58" rx="5.54"/></svg><span>ro</span></a>
-  <a class="lang" href="ko/" lang="ko" hreflang="ko">한국어</a>
-</header>
-<main class="wrap">
+  <nav aria-label="Main">
+    <a class="hide-s" href="docs/">How it works</a>
+    <a href="#try" class="dots hide-s" aria-label="Reactions found"><i></i><i></i><i></i><i></i><i></i><i></i></a>
+    <a href="ko/" lang="ko" hreflang="ko">한국어</a>
+  </nav>
+  <a class="btn sm dl-mac" href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg" data-top-cta data-after="Take ro home">Get ro, free</a>
+</div></header>
 
-<section class="hero">
-  <div class="hero-copy enter">
-    <p class="kicker">Free · a desktop pet for macOS</p>
-    <h1>I WON'T BOTHER YOU</h1>
-    <p class="lede">Your quiet work buddy.</p>
-    <div>
-      <a class="btn dl-mac" href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Get ro for Mac</a>
-      <button class="btn dl-phone" type="button" data-copy data-done="Copied" data-manual="Copy this link and open it on your Mac:"><span data-label>Copy link for your Mac</span></button>
-    </div>
-    <p class="phone-note">ro is a Mac app. This copies the address only. Paste it into a browser on your Mac to download.</p>
-    <p class="facts">Free · Apple Silicon · macOS 13 or later · Notarized by Apple</p>
+<main>
+<div class="wrap hero">
+  <p class="kicker">Free desktop pet for macOS</p>
+  <h1 data-perch="hero" data-scale="1.6">A tiny pet that lives on your Mac.</h1>
+  <p class="lede">It wanders your desktop while you work and stops when you type. <b>That's ro on this page right now.</b> Go ahead, poke it.</p>
+  <div class="cta">
+    <a class="btn dl-mac" href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Get ro for Mac</a>
+    <button class="btn dl-phone" type="button" data-copy data-done="Copied" data-manual="Copy this link and open it on your Mac:"><span data-label>Copy link for your Mac</span></button>
+    <a class="btn ghost" href="docs/">How it works</a>
   </div>
+  <p class="phone-note">ro is a Mac app. This copies the address only. Open it on your Mac to download.</p>
+  <p class="facts">Free · Apple Silicon · macOS 13 or later · Notarized by Apple</p>
+</div>
 
-  <div class="stage enter" role="img" aria-label="ro wandering across a Mac desktop and saying hi">
-    <div class="menubar"></div>
-    <div class="window"></div>
-    <div class="walker">
-      <div class="say"><div class="bubble">Had lunch? If not, go get something good. Ro will browse the menu.</div></div>
-      <svg class="ro-mark breathe" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><g class="blink"><rect class="ro-e" x="57" y="11.08" width="12.67" height="25.33" rx="6.33"/><rect class="ro-e" x="82.33" y="14.25" width="11.08" height="20.58" rx="5.54"/></g></svg>
-    </div>
-    <div class="floor"></div>
+<section id="try" aria-labelledby="try-h"><div class="wrap">
+  <div class="head-row">
+    <div><h2 id="try-h" data-perch="try">Try it here.</h2>
+    <p class="sec-lede">ro reacts to six things on your Mac. It does the same on this page. Find them.</p></div>
+    <p class="count">Found <b data-count>0</b> of 6</p>
   </div>
-</section>
+  <ul class="tries">
+    <li class="try" data-try="type" data-perch="t1">
+      <h3>Type anything <span class="got">Found</span></h3>
+      <p>ro stops walking and narrows its eyes. 2.5 seconds after your last key, it carries on.</p>
+      <div class="ctrl"><input id="try-type" aria-label="Type here" class="field" type="text" placeholder="Type here…" autocomplete="off" spellcheck="false"></div>
+    </li>
+    <li class="try" data-try="pet" data-perch="t2">
+      <h3>Pet it <span class="got">Found</span></h3>
+      <p>Move your cursor back and forth over ro. It relaxes.</p>
+    </li>
+    <li class="try" data-try="carry" data-perch="t3">
+      <h3>Pick it up <span class="got">Found</span></h3>
+      <p>Drag ro anywhere and let go. It lands on whatever is underneath.</p>
+    </li>
+    <li class="try" data-try="app" data-perch="t4">
+      <h3>Open an app <span class="got">Found</span></h3>
+      <p>On your Mac, ro looks up when you open an app or Mail comes forward.</p>
+      <div class="ctrl"><button class="btn ghost sm" type="button" data-act="app">Open an app</button></div>
+    </li>
+    <li class="try" data-try="sleep" data-perch="t5">
+      <h3>Leave it alone <span class="got">Found</span></h3>
+      <p>Don't touch anything for 20 seconds and ro nods off. On your Mac it waits 75 seconds.</p>
+    </li>
+    <li class="try" data-try="busy" data-perch="t6">
+      <h3>Make your Mac busy <span class="got">Found</span></h3>
+      <p>The harder your Mac works, the faster ro walks. Busy for over a minute, it names the busiest app once.</p>
+      <div class="ctrl"><input class="range" type="range" min="0" max="100" value="10" data-act="cpu" aria-label="Pretend CPU load"><div class="range-row"><span>Mac CPU</span><span data-cpu>10%</span></div></div>
+    </li>
+  </ul>
+  <div class="unlock" data-unlock hidden>
+    <p>You've met ro. The real one lives on your desktop.</p>
+    <a class="btn dl-mac" href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Take ro home</a>
+  </div>
+</div></section>
 
-<section class="stack" aria-labelledby="day-h">
-  <h2 id="day-h">A day with ro</h2>
-  <ol class="grid">
-    <li class="card moment">
-      <span class="when">Morning</span>
-      <div class="bubble">Sleep well? Ro is fully charged. Ease into the day.</div>
-      <svg class="ro-mark" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="57" y="11.08" width="12.67" height="25.33" rx="6.33"/><rect class="ro-e" x="82.33" y="14.25" width="11.08" height="20.58" rx="5.54"/></svg>
-    </li>
-    <li class="card moment">
-      <span class="when">Lunch</span>
-      <div class="bubble">Had lunch? If not, go get something good. Ro will browse the menu.</div>
-      <svg class="ro-mark" viewBox="0 -8 145.67 147.33" aria-hidden="true"><rect class="ro-b" y="-6.33" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="52.25" y="4.75" width="20.58" height="20.58" rx="10.29"/><rect class="ro-e" x="79.17" y="7.92" width="15.83" height="15.83" rx="7.92"/></svg>
-    </li>
-    <li class="card moment">
-      <span class="when">End of day</span>
-      <div class="bubble">How was your day? Tell me if you like. Just being here is fine too.</div>
-      <svg class="ro-mark" viewBox="-8 -12 162 156" aria-hidden="true"><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-b" y="59" width="95" height="38" rx="19"/><rect class="ro-b" y="3" width="120.33" height="50.67" rx="25.33"/><rect class="ro-e" x="52.25" y="24.5" width="22.17" height="3.4" rx="1.7"/><rect class="ro-e" x="79.17" y="25.3" width="17.42" height="3.2" rx="1.6"/></svg>
-    </li>
+<section aria-labelledby="day-h"><div class="wrap">
+  <h2 id="day-h" data-perch="day">A few words a day.</h2>
+  <p class="sec-lede">Never more than four, and focus mode keeps it silent. These are ro's own lines.</p>
+  <ol class="day">
+    <li><span class="when">Morning</span><div class="bubble" data-perch="b1">Sleep well? Ro is fully charged. Ease into the day.</div></li>
+    <li><span class="when">Lunch</span><div class="bubble" data-perch="b2">Had lunch? If not, go get something good. Ro will browse the menu.</div></li>
+    <li><span class="when">End of day</span><div class="bubble" data-perch="b3">How was your day? Tell me if you like. Just being here is fine too.</div></li>
   </ol>
-</section>
+</div></section>
 
-<section class="stack" aria-labelledby="calm-h">
-  <h2 id="calm-h">Why ro stays quiet</h2>
-  <div class="grid two">
-    <div class="card" data-try data-idle="Stop typing for 2.5 seconds and it walks again." data-typing="ro stopped and narrowed its eyes." data-held="ro doesn't walk while you hold it.">
-      <h3>Stops when you type</h3>
-      <p>Type anything below. Press and hold ro, and it stops too.</p>
-      <div class="mini">
-        <div class="pace">
-          <button class="hold" type="button" aria-label="Press and hold ro"><svg class="ro-mark" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="57" y="11.08" width="12.67" height="25.33" rx="6.33"/><rect class="ro-e" x="82.33" y="14.25" width="11.08" height="20.58" rx="5.54"/></svg></button>
-        </div>
-        <div class="floor"></div>
-      </div>
-      <label class="try-label" for="try">Type here</label>
-      <input id="try" class="field" type="text" autocomplete="off" spellcheck="false">
-      <p class="status" role="status" aria-live="polite">Stop typing for 2.5 seconds and it walks again.</p>
+<section aria-labelledby="quiet-h"><div class="wrap">
+  <h2 id="quiet-h" data-perch="quiet">It all stays on your Mac.</h2>
+  <div class="knows">
+    <div>
+      <div class="row"><span>Whether you're typing</span><span>Yes</span></div>
+      <div class="row"><span>The name of the front app</span><span>Yes</span></div>
+      <div class="row"><span>The internet</span><span>Update checks, and an answer only if you send it</span></div>
     </div>
-    <div class="card">
-      <h3>It all stays on this Mac</h3>
-      <p>While you type on the left, only what ro actually knows changes.</p>
-      <div class="knows">
-        <div class="row"><span>Are you typing right now</span><span class="off" data-flag data-yes="Yes" data-no="No">No</span></div>
-        <div class="row"><span>Name of the front app</span><span>Browser</span></div>
-        <div class="row"><span>What you type</span><span class="off">Never seen</span></div>
-        <div class="row"><span>Screen · window titles</span><span class="off">Never seen</span></div>
-        <div class="row"><span>Internet</span><span class="off">Update checks only</span></div>
-      </div>
+    <div>
+      <div class="row"><span>What you type</span><span class="no">Never</span></div>
+      <div class="row"><span>Your screen</span><span class="no">Never</span></div>
+      <div class="row"><span>Window titles</span><span class="no">Never</span></div>
     </div>
   </div>
-</section>
+</div></section>
 
-<section class="faq" aria-labelledby="faq-h">
-  <h2 id="faq-h">Questions</h2>
+<section aria-labelledby="faq-h"><div class="wrap faq">
+  <h2 id="faq-h" data-perch="faq">Questions</h2>
   <div>
     <details open><summary>Is ro free?</summary><p>Yes. Free to download and keep.</p></details>
-    <details><summary>How is it different from other desktop pets?</summary><p>ro doesn't ask you to play. It stops while you work and says hi only a few times a day.</p></details>
+    <details><summary>How is it different from other desktop pets?</summary><p>ro doesn't ask you to play. It stops while you work and says only a few short lines a day.</p></details>
+    <details><summary>How do I quiet it?</summary><p>Right-click ro. Turn on focus mode to silence it, or stop walking. Drag it to the top edge to send it to the menu bar.</p></details>
     <details><summary>Which Macs does it run on?</summary><p>Apple Silicon Macs with macOS 13 or later. Not Intel Macs or Windows.</p></details>
+    <p style="margin:24px 0 0"><a href="docs/">Read how ro works →</a></p>
   </div>
-</section>
+</div></section>
 
-<section class="closing" aria-labelledby="end-h">
-  <svg class="ro-mark" viewBox="-8 -12 162 156" role="img" aria-label="ro, dozing"><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-b" y="59" width="95" height="38" rx="19"/><rect class="ro-b" y="3" width="120.33" height="50.67" rx="25.33"/><rect class="ro-e" x="52.25" y="24.5" width="22.17" height="3.4" rx="1.7"/><rect class="ro-e" x="79.17" y="25.3" width="17.42" height="3.2" rx="1.6"/></svg>
-  <h2 id="end-h">I won't bother you.</h2>
-  <a class="btn dl-mac" href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Get ro for Mac</a>
-</section>
-
+<section class="closing" aria-labelledby="end-h"><div class="wrap">
+  <h2 id="end-h" data-perch="end">I won't bother you.</h2>
+  <p>This ro stays on this page. Yours would live on your desktop.</p>
+  <div class="cta">
+    <a class="btn dl-mac" href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Get ro for Mac</a>
+    <button class="btn dl-phone" type="button" data-copy data-done="Copied" data-manual="Copy this link and open it on your Mac:"><span data-label>Copy link for your Mac</span></button>
+  </div>
+  <p class="facts">Free · Apple Silicon · macOS 13 or later · Notarized by Apple</p>
+</div></section>
 </main>
-<footer class="foot"><div class="wrap"><a href="privacy/">Privacy</a><a href="terms/">Terms</a></div></footer>
+
+<footer class="foot"><div class="wrap"><a href="docs/">How it works</a><a href="privacy/">Privacy</a><a href="terms/">Terms</a></div></footer>
 </body>
 </html>

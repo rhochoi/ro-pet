@@ -21,8 +21,8 @@ SITE = Path(__file__).resolve().parent.parent / "site"
 PAGES = ["index.html", "pro/index.html", "thanks/index.html", "license/index.html",
          "privacy/index.html", "terms/index.html", "refund/index.html"]
 # 홈은 다크 전용 한 쪽을 영어(/)와 한국어(/ko/)로 둔다(2026-12-02 개편). 돌아다니는 ro-roam은 홈 밖 쪽에만 붙는다
-HOME_PAGES = ["index.html", "ko/index.html"]
-ALL_PAGES = PAGES + ["ko/index.html"]
+HOME_PAGES = ["index.html", "ko/index.html", "docs/index.html", "ko/docs/index.html"]
+ALL_PAGES = PAGES + HOME_PAGES[1:]
 ROAM_PAGES = [p for p in PAGES if p not in HOME_PAGES]
 # 사이트 밖으로 거는 링크는 여기만(비공개 ro.bot 저장소 링크는 방문자에게 404, 기획서 '위험')
 EXTERNAL_OK = ("https://github.com/rhochoi/ro-pet/", "https://polar.sh/")
@@ -185,8 +185,10 @@ class SiteRoamStaticTest(unittest.TestCase):
             html = (SITE / page).read_text(encoding="utf-8")
             self.assertIn('<script src="../assets/ro-roam/ro-roam.js"', html, page)
             self.assertIn('href="../assets/ro-roam/ro-roam.css"', html, page)
-        for page in HOME_PAGES:   # 홈에는 히어로의 ro와 '쳐 보기' ro만 있다. 세 번째 ro를 띄우지 않는다
-            self.assertNotIn("ro-roam", (SITE / page).read_text(encoding="utf-8"), page)
+        for page in HOME_PAGES:   # 홈·문서에는 ro-home 하나만 돌아다닌다(ro-roam의 pro 문답을 싣지 않는다)
+            html = (SITE / page).read_text(encoding="utf-8")
+            self.assertNotIn("ro-roam", html, page)
+            self.assertIn("assets/ro-home.js", html, page)
         self.assertIn('data-page="pro"', (SITE / "pro/index.html").read_text(encoding="utf-8"))
 
     def test_roam_sends_nothing_and_stores_little(self):
@@ -285,23 +287,25 @@ class SiteInteractiveSandboxTest(unittest.TestCase):
 
     def test_home_hero_has_one_ro_and_pro_sandbox_markup_present(self):
         css = (SITE / "assets/home.css").read_text(encoding="utf-8")
-        js = (SITE / "assets/home.js").read_text(encoding="utf-8")
-        for call in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "localStorage", "sessionStorage", "document.cookie"):
-            self.assertNotIn(call, js)
-        self.assertIn("TYPING_MS = 2500", js)                     # 앱과 같은 기준(IdleTracker.typingBelow = 2.5)
+        for rel in ("assets/home.js", "assets/ro-home.js"):
+            js = (SITE / rel).read_text(encoding="utf-8").replace('"http://www.w3.org/2000/svg"', "")   # SVG 이름공간은 요청이 아니다
+            for call in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "localStorage", "sessionStorage", "document.cookie", "http://", "https://"):
+                self.assertNotIn(call, js, rel)
+        roh = (SITE / "assets/ro-home.js").read_text(encoding="utf-8")
+        self.assertIn("TYPING_MS = 2500", roh)                    # 앱과 같은 기준(IdleTracker.typingBelow = 2.5)
         self.assertIn("typingBelow = 2.5", (SITE.parent / "ro/pet_mac.swift").read_text(encoding="utf-8"))
-        self.assertIn("color-scheme: dark", css)                  # 홈은 다크 전용
+        self.assertIn("> 75000", (SITE.parent / "ro/pet_ui/pet.js").read_text(encoding="utf-8"))   # 문서의 '75초'
+        self.assertIn("color-scheme: dark", css)                  # 다크 전용
         self.assertNotIn("prefers-color-scheme", css)
         self.assertIn("prefers-reduced-motion", css)
         for bad in ("box-shadow", "gradient", "F3874E", "text-transform: uppercase"):
             self.assertNotIn(bad, css)
-        for page in HOME_PAGES:
+        for page in ("index.html", "ko/index.html"):
             html = (SITE / page).read_text(encoding="utf-8")
-            self.assertEqual(html.count('class="stage'), 1, page)  # 맨 위 ro는 하나
-            self.assertIn("data-try", html, page)
+            self.assertEqual(html.count('data-try="'), 6, page)  # 찾을 반응 여섯
             self.assertIn("ro-pet.dmg", html, page)
-            self.assertIn("data-copy", html, page)                 # 폰에서는 받기 대신 Mac에서 열 주소 복사
-            self.assertNotIn("web-pet", html, page)
+            self.assertIn("data-copy", html, page)                 # 폰: 받기 대신 Mac에서 열 주소 복사
+            self.assertIn('href="docs/"', html, page)
             for gone in ("pro/", "Polar", "$", "₩"):              # 홈은 무료 펫만 말한다
                 self.assertNotIn(f'href="{gone}', html, page)
         self.assertFalse((SITE / "assets/web-pet.js").exists())
@@ -420,7 +424,7 @@ final class NavDel: NSObject, WKNavigationDelegate {
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 let siteDir = URL(fileURLWithPath: CommandLine.arguments[1])
-let pages = ["index.html", "ko/index.html", "pro/index.html", "thanks/index.html", "license/index.html", "privacy/index.html", "terms/index.html", "refund/index.html"]
+let pages = ["index.html", "ko/index.html", "docs/index.html", "ko/docs/index.html", "pro/index.html", "thanks/index.html", "license/index.html", "privacy/index.html", "terms/index.html", "refund/index.html"]
 let widths: [CGFloat] = [375, 1280]
 var failures: [String] = []
 
@@ -518,7 +522,7 @@ class SiteBrowserTest(unittest.TestCase):
         return page, requests
 
     def test_no_horizontal_scroll_and_same_origin_only(self):
-        for path in ("", "ko/", "pro/", "thanks/", "license/", "privacy/", "terms/", "refund/"):
+        for path in ("", "ko/", "docs/", "ko/docs/", "pro/", "thanks/", "license/", "privacy/", "terms/", "refund/"):
             for width in (375, 1280):
                 page, requests = self.open(path, width)
                 if path == "license/":
@@ -594,33 +598,50 @@ class SiteBrowserTest(unittest.TestCase):
         self.assertEqual(page.get_attribute("[data-portal]", "href"), "https://portal.example.test/x")  # https가 아니면 바뀌지 않는다
 
     def test_home_hero_and_sandbox_in_browser(self):
-        for path, idle, word in (("", "walks again", "Yes"), ("ko/", "다시 걸어요", "네")):
+        for path in ("", "ko/"):
             page, reqs = self.open(path, 1280)
-            self.assertEqual(page.locator(".stage").count(), 1)
-            self.assertIn(idle, page.text_content(".status"))
-            page.click("#try")
-            page.keyboard.type("hello")                       # 치는 동안 ro는 멈추고, 아는 것은 '타이핑 중'뿐
-            self.assertIn("stop", page.get_attribute(".pace", "class"))
-            self.assertEqual(page.text_content("[data-flag]"), word)
-            page.wait_for_function("!document.querySelector('.pace').classList.contains('stop')", timeout=4000)
-            box = page.eval_on_selector(".hold", "e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }")
-            page.mouse.move(*box)
-            page.mouse.down()                                 # 꾹 누르면 멈추고, 놓으면 다시 걷는다
-            self.assertIn("held", page.get_attribute(".pace", "class"))
-            page.mouse.up()
-            self.assertNotIn("stop", page.get_attribute(".pace", "class"))
+            page.wait_for_function("window.RO_HOME && RO_HOME.state().perch", timeout=5000)
+            self.assertEqual(page.locator("#roh").count(), 1)          # 페이지 위에 ro 하나
+            page.click("#try-type")
+            page.keyboard.type("hello")                               # 치는 동안 멈추고 집중 표정
+            st = page.evaluate("RO_HOME.state()")
+            self.assertTrue(st["typing"]); self.assertEqual(st["face"], "focus")
+            page.click("[data-act=app]")
+            page.eval_on_selector("[data-act=cpu]", "e => { e.value = 90; e.dispatchEvent(new Event('input')); }")
+            found = page.evaluate("RO_HOME.state().found")
+            for key in ("type", "app", "busy"):
+                self.assertIn(key, found)
+            self.assertEqual(page.text_content("[data-count]"), "3")
+            self.assertTrue(page.is_visible("[data-unlock]"))          # 셋을 찾으면 '데려가기'가 열린다
+            self.assertIn("done", page.get_attribute('[data-try="type"]', "class"))
+            page.wait_for_function("!RO_HOME.state().typing", timeout=4000)   # 2.5초 뒤 다시 걷는다
+            page.evaluate("window.scrollTo(0, 0)")
+            page.wait_for_function("(() => { const r = document.getElementById('roh').getBoundingClientRect(); const m = RO_HOME.state().mode; return (m === 'idle' || m === 'walk') && r.top > 0 && r.bottom < innerHeight; })()", timeout=8000)
+            box = page.eval_on_selector("#roh", "e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }")
+            page.mouse.move(*box); page.mouse.down()
+            self.assertEqual(page.evaluate("RO_HOME.state().mode"), "drag")   # 들면 따라온다
+            page.mouse.move(box[0] + 60, box[1] + 40, steps=5); page.mouse.up()
+            self.assertIn("carry", page.evaluate("RO_HOME.state().found"))
             self.assertTrue(all(u.startswith(self.base) for u in reqs), reqs)
         calm = self.browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
         self.addCleanup(calm.close)
         still = calm.new_page()
         still.goto(self.base)
-        self.assertEqual(still.evaluate("document.getAnimations().filter(a => a.playState === 'running').length"), 0)
+        still.wait_for_function("window.RO_HOME && RO_HOME.state().perch", timeout=5000)
+        first = still.evaluate("RO_HOME.state().perch")
+        still.wait_for_timeout(3000)
+        self.assertEqual(still.evaluate("RO_HOME.state()")["perch"], first)   # 동작 줄이기: 제자리
+        self.assertEqual(still.evaluate("RO_HOME.state().mode"), "idle")
         phone = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         self.addCleanup(phone.close)
         tap = phone.new_page()
         tap.goto(self.base + "ko/")
-        self.assertTrue(tap.is_visible(".dl-phone"))          # 폰: 받기 대신 Mac에서 열 주소 복사
+        self.assertTrue(tap.is_visible(".hero .dl-phone"))            # 폰: 받기 대신 Mac에서 열 주소 복사
         self.assertTrue(tap.is_hidden(".hero .dl-mac"))
+        for path in ("docs/", "ko/docs/"):
+            doc_page, doc_reqs = self.open(path, 1280)
+            doc_page.wait_for_function("window.RO_HOME && RO_HOME.state().perch", timeout=5000)
+            self.assertTrue(all(u.startswith(self.base) for u in doc_reqs), doc_reqs)
 
         page2, reqs2 = self.open("pro/", 1280)
         page2.fill("#sandboxSearchInput", "whiteboard OCR")
