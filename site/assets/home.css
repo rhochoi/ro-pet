@@ -84,7 +84,7 @@ h2 { margin: 0; font-size: clamp(36px, 5.4vw, 64px); line-height: 1.02; font-wei
 /* quiet: what ro knows */
 .knows { margin-top: 40px; display: grid; gap: 0 48px; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
 .row { display: flex; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--line); font-size: 17px; }
-.row .no { color: var(--faint); }
+.row .no { color: var(--muted); }   /* axe 대비: --faint(#6A6A6A)는 검은 바탕에서 3.9:1, --muted는 7:1 이상 */
 
 .faq { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 40px 64px; align-items: start; }
 details { border-bottom: 1px solid var(--line); padding: 20px 0; }
