@@ -38,7 +38,7 @@
        color paints darker wherever strokes meet) */
     --ss-text: #7a7a7d;
     --ss-text-strong: #262628;
-    --ss-text-faint: #9a9a9d;
+    --ss-text-faint: #6e6e73;
     /* Icons: opaque, so strokes that overlap or meet never paint darker. Never
        color an icon with a translucent ink or text token. */
     --ss-icon: #707074;

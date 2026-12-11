@@ -1,12 +1,12 @@
-/* ro site. Cream + ink only. ro itself follows "ro pet viz": ink layers on cream, cream layers on ink in dark mode.
+/* ro site. Black ink + white only (v7, 2026-12-09). ro itself follows "ro pet viz": ink layers on white, white layers on ink in dark mode.
    System fonts on purpose: the page should read like the app, and no font request leaves the visitor's browser. */
 :root {
-  --ink: #1A1917;
-  --paper: #F5F2EB;
-  --paper-soft: #EFE9DC;
+  --ink: #000000;
+  --paper: #FFFFFF;
+  --paper-soft: #F2F2F2;
   --card: #FFFFFF;
-  --line: #E2DCCD;
-  --muted: #6E695F;
+  --line: #D9D9D9;
+  --muted: #4D4D4D;
   --notice: #BC2F0E;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
@@ -15,12 +15,12 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --ink: #F3EFE6;
-    --paper: #1A1917;
-    --paper-soft: #232220;
-    --card: #232220;
-    --line: #33312E;
-    --muted: #9E988C;
+    --ink: #FFFFFF;
+    --paper: #000000;
+    --paper-soft: #161616;
+    --card: #0F0F0F;
+    --line: #2A2A2A;
+    --muted: #BDBDBD;
     --notice: #FF6A42;
   }
 }

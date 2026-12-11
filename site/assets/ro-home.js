@@ -43,7 +43,7 @@
   say.className = "roh-say";
   say.setAttribute("aria-live", "polite");
   box.appendChild(say);
-  doc.body.appendChild(box);
+  (doc.querySelector("main") || doc.body).appendChild(box);   // 랜드마크 안에 둔다(axe region). main에는 위치 지정이 없어 자리는 그대로다
 
   /* ---------- state ---------- */
   const SIZE = () => (W.innerWidth < 700 ? 58 : 76);           // px width of the figure
