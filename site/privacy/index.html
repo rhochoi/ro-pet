@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy | ro</title>
-<meta name="description" content="What ro sends, what it doesn't, and what happens when you buy pro.">
+<meta name="description" content="What ro sends, what it doesn't, and what happens when you buy a costume.">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../assets/site.css">
@@ -15,15 +15,14 @@
 <body>
 <header class="wrap top">
   <a class="brand" href="../"><svg class="ro-mark ro-mark--brand" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="57" y="11.08" width="12.67" height="25.33" rx="6.33"/><rect class="ro-e" x="82.33" y="14.25" width="11.08" height="20.58" rx="5.54"/></svg>ro</a>
-  <nav class="nav" aria-label="Main"><a href="../pro/">Pro</a><a href="../privacy/" aria-current="page">Privacy</a></nav>
+  <nav class="nav" aria-label="Main"><a href="../docs/">How it works</a><a href="../privacy/" aria-current="page">Privacy</a></nav>
 </header>
 <main>
 
 <div class="wrap narrow doc">
   <section style="padding-top:48px">
     <h1>Privacy</h1>
-    <p class="updated">What ro sends, what it doesn't, and what happens when you buy pro. Last updated 2026-12-13.</p>
-    <p class="notice"><strong>Pro purchases are paused for now.</strong> Nothing is sold right now, so no new payments are collected. The sections on buying pro apply to anyone who already bought it.</p>
+    <p class="updated">What ro sends, what it doesn't, and what happens when you buy a costume. Last updated 2026-12-13.</p>
 
     <h2>This website</h2>
     <p>No cookies, no analytics, and no requests to other sites while you browse. Fonts come from your own device. The little ro walking around these pages is one script that answers from what is written here. It remembers where it was standing, and whether you asked it to rest, only until you close the tab. Checkout opens on Polar, which has its own <a href="https://polar.sh/legal/privacy">privacy policy</a>.</p>
@@ -32,27 +31,30 @@
     <ul>
       <li><strong>Update checks.</strong> Once a day ro asks GitHub whether a new version exists, and installs it automatically. GitHub sees your IP address and the app version.</li>
       <li><strong>Your files stay on your Mac.</strong> Search and tidying run on your Mac. ro doesn't send file contents or lists of paths, and it doesn't use an AI service to search.</li>
-      <li><strong>Turning on pro.</strong> If you buy pro from ro’s menu (Get pro…), ro asks our license service whether your payment went through: every 15 seconds for up to 2 hours after you start checkout, then once a day while pro is on and for 30 days after it ends, to pick up renewals, and whenever you press Check activation now. It sends only a random install ID made on your Mac: no files, paths, name, or email. ro also checks, on your Mac only, that this is the Mac pro was bought on; nothing about your hardware is sent. You can turn this off in ro’s settings; pro then won’t turn on or renew by itself.</li>
+      <li><strong>Buying a costume.</strong> When you press Get all 3 in Wardrobe, checkout opens in your browser with a scrambled (hashed) form of a random install ID made on your Mac, so the purchase belongs to this Mac. ro then asks our license service for this Mac's purchase every 15 seconds for up to 2 hours, and stops as soon as the set arrives. If it hasn't arrived, pressing Get all 3 again asks once more before checkout opens. ro sends only the random install ID: no files, paths, name, or email. ro also checks, on your Mac only, that this is the Mac the set was bought on; nothing about your hardware is sent. Wearing costumes you already have sends nothing.</li>
       <li><strong>ro’s questions.</strong> Now and then ro asks a one-line question in a speech bubble. Your answers stay on your Mac. After your first answer, ro asks once whether to send your answers. Only if you tap “Yes, send it” does ro send each answer from then on to our service: the question, your choice (or a short line you typed, with emails, paths, and numbers hidden), how long you took, and a few app settings (free edition, days since install, display mode, whether walking is on, whether you changed ro’s look, and the time of day). It carries no install ID, we don’t store your IP address, and no files or paths are sent. If you choose “Keep it on my Mac”, ro doesn’t ask again and sends nothing. To choose again, turn the questions off and back on in ro’s menu. You can also erase your saved answers there.</li>
       <li><strong>AI handoff</strong> puts a note on your clipboard and opens the AI app you choose. ro doesn't send it. Secrets and personal details are hidden in the note.</li>
       <li><strong>Activity history</strong> is off by default. If you turn it on, it stays in <code>~/.ro</code> on your Mac for 7 days.</li>
     </ul>
 
-    <h2>When you buy pro</h2>
+    <h2>When you buy a costume</h2>
     <ul>
       <li><strong>Polar</strong>, our merchant of record, collects your name, email, country, and payment details to charge you, handle tax, and send receipts. We never see your card details.</li>
-      <li>Polar’s payment notice to our license service includes your email address and order details. The service uses only the order to confirm the purchase for ro, and doesn’t keep or use the email address. It keeps your purchase under a scrambled (hashed) form of ro’s install ID so ro can confirm it, until 30 days after the paid period ends. It keeps nothing else about you.</li>
-      <li>We use your email only for your receipts, renewals, and replies to messages you send us.</li>
+      <li>Polar’s payment notice to our license service includes your email address and order details. The service uses only the order to give the set to the Mac where checkout started, and doesn’t keep or use the email address. It keeps the set under the scrambled install ID, with the order number, so ro can pick it up again on that Mac. Costumes don’t expire, so this is kept for as long as the service runs. It keeps nothing else about you.</li>
+      <li>We use your email only for your receipts and replies to messages you send us.</li>
     </ul>
 
+    <h2>If you bought ro pro earlier</h2>
+    <p>Pro is no longer sold. If you bought it, ro asks our license service about it once a day while pro is on and for 30 days after it ends, to pick up renewals, and whenever you press Check activation now. It sends only the random install ID. You can turn this off in ro’s settings; pro then won’t renew by itself. The service keeps your pro purchase under the scrambled install ID until 30 days after the paid period ends, and we use your email for pro receipts and renewals.</p>
+
     <h2>Contact</h2>
-    <p><a data-support>Support address coming soon</a></p>
+    <p>Questions: <a href="mailto:support@getropet.com">support@getropet.com</a></p>
   </section>
 </div>
 
 </main>
 <footer class="wrap foot">
-  <nav aria-label="Footer"><a href="../pro/">Pro</a><a href="../privacy/">Privacy</a><a href="../terms/">Terms</a><a href="../refund/">Refunds</a><a href="https://github.com/rhochoi/ro-pet/releases">Release notes</a></nav>
+  <nav aria-label="Footer"><a href="../docs/">How it works</a><a href="../privacy/">Privacy</a><a href="../terms/">Terms</a><a href="../refund/">Refunds</a><a href="https://github.com/rhochoi/ro-pet/releases">Release notes</a></nav>
   <p>ro runs on Apple Silicon Macs with macOS 13 or later. Orders are processed by Polar, our merchant of record.</p>
 </footer>
 </body>
