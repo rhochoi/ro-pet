@@ -20,6 +20,7 @@ except ImportError:  # 선택 의존성
 SITE = Path(__file__).resolve().parent.parent / "site"
 PAGES = ["index.html", "pro/index.html", "thanks/index.html", "license/index.html",
          "privacy/index.html", "terms/index.html", "refund/index.html"]
+MOVED = ["pro/index.html", "license/index.html"]   # pro는 없앴다(2026-12-16). 옛 주소는 홈으로 넘긴다
 # 홈은 다크 전용 한 쪽을 영어(/)와 한국어(/ko/)로 둔다(2026-12-02 개편). 돌아다니는 ro-roam은 홈 밖 쪽에만 붙는다
 HOME_PAGES = ["index.html", "ko/index.html", "docs/index.html", "ko/docs/index.html"]
 ALL_PAGES = PAGES + HOME_PAGES[1:]
@@ -67,7 +68,7 @@ class SiteStaticTest(unittest.TestCase):
 
     def test_no_external_resources_and_only_known_links(self):
         for page in ALL_PAGES:
-            for tag, attr, value in refs(page):
+            for tag, _attr, value in refs(page):
                 if tag in ("script", "link", "img"):  # 방문자 IP가 다른 곳으로 가지 않는다(폰트·분석 없음)
                     self.assertFalse(value.startswith(("http:", "https:", "//")), f"{page}: {value}")
                 elif value.startswith(("http:", "https:")):
@@ -75,13 +76,53 @@ class SiteStaticTest(unittest.TestCase):
             self.assertNotIn("rhochoi/ro.bot", (SITE / page).read_text(encoding="utf-8"))
 
     def test_prices_and_promises_match_the_plan(self):
-        pro = (SITE / "pro/index.html").read_text(encoding="utf-8")
-        for text in ("Pro isn't for sale right now", "Apple Silicon", "macOS 13", "86–90%", "90–92%", "2026-10-30"):
-            self.assertIn(text, pro)
-        for page in ("terms/index.html", "refund/index.html"):
+        for page in MOVED:
             html = (SITE / page).read_text(encoding="utf-8")
-            self.assertIn("14 days", html)
-            self.assertIn("keeps working until", html)  # 확인된 결제는 환불·해지 뒤에도 기한까지 유효
+            self.assertIn('http-equiv="refresh" content="0; url=../"', html, page)
+            self.assertIn("noindex", html, page)
+        for page in ("terms/index.html", "refund/index.html"):
+            self.assertIn("14 days", (SITE / page).read_text(encoding="utf-8"))
+        for path in SITE.rglob("*.html"):
+            if str(path.relative_to(SITE)) not in MOVED:
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"ro pro|\b[Pp]ro (is|keeps|payment)|subscription ends", path)
+
+    def test_pages_do_not_describe_how_ro_looks(self):
+        # 생김새는 그림이 말한다. 글로 설명하지 않는다(감사 2026-12-11 #6)
+        words = re.compile(r"rounded layers|three layers|two eyes|no mouth|둥근 층|층 세 개|눈 두 개|입이 없", re.I)
+        for path in SITE.rglob("*.html"):
+            text = re.sub(r"<!--.*?-->|<[^>]+>", " ", path.read_text(encoding="utf-8"), flags=re.S)
+            self.assertIsNone(words.search(text), path)
+
+    def test_docs_show_the_way_to_the_wardrobe(self):
+        # 홈은 무료 펫만 말하지만, 문서에서는 옷장 가는 길을 앱 메뉴 글자 그대로 알려 준다
+        # 앱 메뉴 글자와의 대조는 앱 원본이 있는 저장소에서 한다(여기 ro/는 옛 사본이다)
+        self.assertIn("Right-click ro → Wardrobe…", (SITE / "docs" / "index.html").read_text(encoding="utf-8"))
+        self.assertIn("ro 우클릭 → 옷장…", (SITE / "ko" / "docs" / "index.html").read_text(encoding="utf-8"))
+
+    def test_one_support_address_written_in_the_page(self):
+        # 스크립트가 돌기 전에도, 어느 페이지에서도 같은 주소 하나만 보인다
+        import re
+        found = set()
+        for path in SITE.rglob("*.html"):
+            html = path.read_text(encoding="utf-8")
+            self.assertNotIn("coming soon", html.lower(), path)
+            self.assertNotIn("data-support", html, path)
+            found |= set(re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", html))
+        self.assertEqual(found, {"support@getropet.com"})
+
+    def test_legal_pages_describe_the_costume_set(self):
+        # 코스튬은 1회 결제·만료 없음·산 Mac 하나·환불해도 회수 없음(2026-12-11). 가격은 앱(ro/pet.py)과 같아야 한다
+        price = "$4.99"   # 앱 COSTUME_PRICE와의 대조는 앱 원본이 있는 저장소에서 한다
+        terms = (SITE / "terms/index.html").read_text(encoding="utf-8")
+        refund = (SITE / "refund/index.html").read_text(encoding="utf-8")
+        privacy = (SITE / "privacy/index.html").read_text(encoding="utf-8")
+        for text in (price, "paid once", "doesn't expire", "Santa hat", "Scarf", "Rudolph",
+                     "tax may be added at checkout"):   # 가격은 세금 별도: 사는 곳에 따라 결제 화면에서 더해진다(2026-12-12)
+            self.assertIn(text, terms)
+        self.assertIn("costumes stay with ro", refund)
+        self.assertIn("every 15 seconds for up to 2 hours", privacy)
+        for page, html in (("terms", terms), ("refund", refund), ("privacy", privacy)):
+            self.assertNotRegex(html, r"Pro purchases are paused|href=\"\.\./pro/\"", page)   # pro는 숨겼다
 
     def test_one_mac_is_said_everywhere_before_paying(self):
         for page in PAGES:
@@ -89,30 +130,14 @@ class SiteStaticTest(unittest.TestCase):
             self.assertNotRegex(html, r"all the Macs|All the Macs|Macs you personally", page)
         roam = (SITE / "assets/ro-roam/ro-roam.js").read_text(encoding="utf-8")
         self.assertNotIn("All the Macs", roam)
-        for where in ("pro/index.html", "terms/index.html"):
-            self.assertRegex((SITE / where).read_text(encoding="utf-8"), r"can't be moved to another Mac", where)
+        self.assertIn("can't be moved to another Mac", (SITE / "terms/index.html").read_text(encoding="utf-8"))
 
-    @unittest.skip("Free 상태창에서 결제 화면을 뺐다(2026-12-01). 사이트 pro 안내 문구를 고치면 이 검사를 새 경로로 바꾼다")
-    def test_check_button_path_matches_the_app(self):
-        app = (SITE.parent / "ro/pet_ui/pet.html").read_text(encoding="utf-8")
-        for page in ("pro/index.html", "thanks/index.html"):
-            # mini는 패널을 열면 바로 설정 화면이다(pet.js showScene). 따로 누를 "Settings" 버튼이 없다
-            self.assertIn("click ro to open its panel, then Upgrade to Pro → Check activation now",
-                          (SITE / page).read_text(encoding="utf-8").replace("Click ro", "click ro"))
-        for name in ("Upgrade to Pro", "Check activation now"):
-            self.assertIn(f">{name}</button>", app)
-
-    def test_unfilled_checkout_keeps_buttons_off(self):
-        cfg = (SITE / "site-config.js").read_text(encoding="utf-8")
-        for name in ("yearly", "monthly"):
-            value = re.search(rf'{name}: "([^"]*)"', cfg).group(1)
-            self.assertTrue(value == "" or value.startswith("https://"), name)
-            self.assertEqual(value, "", name)   # 사이트 결제는 설치 토큰이 없어 자동 활성화가 안 된다 → 앱의 Get pro…로만
-        pro = (SITE / "pro/index.html").read_text(encoding="utf-8")
-        self.assertNotIn("data-checkout", pro)
-        self.assertNotIn("buy.polar.sh", pro)
-        self.assertNotIn('href="#get">Buy ', pro)   # 결제를 닫았다(2026-12-02): 사이트에 구매 버튼이 없다
-        self.assertIn("ro-pet.dmg", pro)
+    def test_site_has_no_checkout(self):
+        # 사이트 결제는 설치 토큰이 없어 산 Mac에 줄 수 없다 → 앱의 옷장에서만 산다
+        for path in (*SITE.rglob("*.html"), *SITE.rglob("*.js")):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("data-checkout", text, path)
+            self.assertNotIn("buy.polar.sh", text, path)
 
     def test_legal_pages_are_finalized(self):
         for page in ("privacy/index.html", "terms/index.html", "refund/index.html"):
@@ -149,30 +174,21 @@ class SiteDesignTest(unittest.TestCase):
     def test_ro_follows_the_brand_mark(self):
         # "ro pet viz": ro는 먹 층(다크에선 크림), 왼쪽 정렬. 사이트에 주황은 없다
         css = (SITE / "assets/site.css").read_text(encoding="utf-8")
-        demo = (SITE / "demo-src/ro-hero.css").read_text(encoding="utf-8")
-        for text in (css, demo):
-            self.assertNotIn("F3874E", text.upper())
+        self.assertNotIn("F3874E", css.upper())
         self.assertIn(".ro-mark .ro-b { fill: var(--ink); }", css)       # 다크 모드면 토큰이 뒤집혀 크림 ro
-        self.assertIn("align-items: flex-start", demo)                  # 층은 왼쪽에 맞춘다
         for page in ALL_PAGES:
             self.assertIn('class="ro-mark', (SITE / page).read_text(encoding="utf-8"), page)
         fav = (SITE / "assets/icon.svg").read_text(encoding="utf-8")
         self.assertEqual(fav, (SITE.parent / "assets/icon/ro.svg").read_text(encoding="utf-8"))  # 파비콘은 앱 아이콘 그대로
 
-    def test_demo_is_static_pausable_and_described(self):
-        js = (SITE / "assets/ro-hero/ro-hero.js").read_text(encoding="utf-8")
-        for call in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon"):
-            self.assertNotIn(call, js)
-        main = (SITE / "demo-src/main.tsx").read_text(encoding="utf-8")
-        self.assertIn('role="img" aria-label={LABEL}', main)
-        self.assertIn("Pause animation", main)            # WCAG 2.2.2: 5초 넘게 움직이면 멈출 수 있어야
-        self.assertIn("prefers-reduced-motion", main)     # OS가 동작 줄이기면 처음부터 정지 화면
-        pro = (SITE / "pro/index.html").read_text(encoding="utf-8")
-        self.assertRegex(pro, r'<div id="ro-hero" class="demo-stage">\s*<svg')  # JS 없이도 그림이 남는다
-        css = (SITE / "assets/site.css").read_text(encoding="utf-8")
-        self.assertIn("aspect-ratio: 720 / 380", css)     # 스크립트가 늦게 와도 아래가 밀리지 않게 자리를 잡아 둔다
-        self.assertIn("aspect-ratio: 358 / 520", css)
-        self.assertTrue((SITE / "demo-src/kit/LICENSE").exists())
+class SiteAxeRegressionTest(unittest.TestCase):
+    """2026-12-09 axe-core 4.10.2 감사에서 나온 위반이 돌아오지 않게 고정한다."""
+
+    def test_axe_findings_stay_fixed(self):
+        home_css = (SITE / "assets/home.css").read_text(encoding="utf-8")
+        self.assertNotIn(".row .no { color: var(--faint); }", home_css)          # 검은 바탕 3.9:1
+        self.assertIn('(doc.querySelector("main") || doc.body).appendChild(box)',
+                      (SITE / "assets/ro-home.js").read_text(encoding="utf-8"))   # 랜드마크 밖 내용 없음
 
 
 class SiteRoamStaticTest(unittest.TestCase):
@@ -185,11 +201,10 @@ class SiteRoamStaticTest(unittest.TestCase):
             html = (SITE / page).read_text(encoding="utf-8")
             self.assertIn('<script src="../assets/ro-roam/ro-roam.js"', html, page)
             self.assertIn('href="../assets/ro-roam/ro-roam.css"', html, page)
-        for page in HOME_PAGES:   # 홈·문서에는 ro-home 하나만 돌아다닌다(ro-roam의 pro 문답을 싣지 않는다)
+        for page in HOME_PAGES:   # 홈·문서에는 ro-home 하나만 돌아다닌다(ro-roam의 문답을 싣지 않는다)
             html = (SITE / page).read_text(encoding="utf-8")
             self.assertNotIn("ro-roam", html, page)
             self.assertIn("assets/ro-home.js", html, page)
-        self.assertIn('data-page="pro"', (SITE / "pro/index.html").read_text(encoding="utf-8"))
 
     def test_roam_sends_nothing_and_stores_little(self):
         js = self.JS.read_text(encoding="utf-8")
@@ -222,12 +237,6 @@ class SiteTruthTest(unittest.TestCase):
     def read(self, rel):
         return (self.ROOT / rel).read_text(encoding="utf-8")
 
-    def test_demo_ro_stays_visible_in_dark_mode(self):
-        css = self.read("site/demo-src/ro-hero.css")
-        # 넓은 화면에서 ro는 흰 창 위에 있으니 먹 그대로, 페이지 위에 있는 compact에서만 반전
-        self.assertIn('.ss-stage[data-layout="compact"] .rh-pet { --pill: #F4F0E8', css)
-        self.assertNotIn("@media (prefers-color-scheme: dark) { .rh-pet {", css)
-
     def test_sentences_read_whole_without_the_portal_link(self):
         for page in ("site/refund/index.html",):
             html = self.read(page)
@@ -242,30 +251,17 @@ class SiteTruthTest(unittest.TestCase):
             self.assertNotIn("if you agree", privacy)
 
     def test_no_license_key_wording_for_visitors(self):
-        # 2026-11-23: 라이선스 키는 사용자에게서 없앴다. 결제하면 앱이 설치 토큰으로 스스로 pro가 된다
+        # 2026-11-23: 라이선스 키는 사용자에게서 없앴다. 결제하면 앱이 설치 토큰으로 스스로 받아 온다
         for page in ALL_PAGES:
             html = (SITE / page).read_text(encoding="utf-8")
             self.assertNotRegex(html, r"RO1\.|Save key|[Pp]aste the key|License…|License help", page)
-        self.assertIn("../pro/#help", (SITE / "license/index.html").read_text(encoding="utf-8"))  # 옛 링크는 /pro로
-
-    def test_demo_uses_the_apps_own_words(self):
-        demo = self.read("site/demo-src/RoHero.tsx")
-        i18n = self.read("ro/pet_ui/i18n.js")
-        placeholder = re.search(r'placeholder="([^"]+)"', demo).group(1)
-        self.assertIn(f'"{placeholder}"', i18n)
-        for why in re.findall(r'why: "([^"]+)"', demo):
-            self.assertRegex(why, r"^(Name starts with|Name contains|Whole name matches) '")
-            self.assertIn(why.split(" '")[0], i18n)
 
     def test_promises_admit_the_license_pickup(self):
         # ro/licensenet.py가 있는 한, "아무것도 안 나간다"고 쓰지 않고 무엇을 언제 보내는지 적는다
         if not (self.ROOT / "ro/licensenet.py").exists():
             return
-        privacy, pro, readme = self.read("site/privacy/index.html"), self.read("site/pro/index.html"), self.read("README.md")
+        privacy, readme = self.read("site/privacy/index.html"), self.read("README.md")
         self.assertIn("random install ID", privacy)
-        self.assertIn("once a day while pro is on", privacy)
-        self.assertIn("turn this off", privacy)
-        self.assertNotIn("Nothing leaves your Mac", pro)
         self.assertNotIn("keeps no database", privacy)
         self.assertIn("ro/licensenet.py", readme)
         self.assertNotIn("인터넷은 직접 `ro update`를 실행할 때만", readme)
@@ -273,19 +269,12 @@ class SiteTruthTest(unittest.TestCase):
     def test_name_is_lowercase_ro(self):
         css = self.read("site/assets/site.css")
         self.assertNotIn("text-transform: uppercase", css)
-        self.assertNotIn("the pet's", self.read("site/pro/index.html"))
 
 
-class SiteInteractiveSandboxTest(unittest.TestCase):
-    """Track B: 살아 있는 인터랙티브 웹 펫(site/index.html)과 로컬 샌드박스 체험판(site/pro/index.html) 검증."""
+class SiteInteractiveTest(unittest.TestCase):
+    """살아 있는 인터랙티브 웹 펫(site/index.html) 검증."""
 
-    def test_interactive_scripts_have_zero_network_calls(self):
-        for rel in ("assets/ro-sandbox.js",):
-            js = (SITE / rel).read_text(encoding="utf-8")
-            for call in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "http://", "https://"):
-                self.assertNotIn(call, js, f"{rel} contains network primitive {call!r}")
-
-    def test_home_hero_has_one_ro_and_pro_sandbox_markup_present(self):
+    def test_home_hero_has_one_ro(self):
         css = (SITE / "assets/home.css").read_text(encoding="utf-8")
         for rel in ("assets/home.js", "assets/ro-home.js"):
             js = (SITE / rel).read_text(encoding="utf-8").replace('"http://www.w3.org/2000/svg"', "")   # SVG 이름공간은 요청이 아니다
@@ -309,105 +298,6 @@ class SiteInteractiveSandboxTest(unittest.TestCase):
             for gone in ("pro/", "Polar", "$", "₩"):              # 홈은 무료 펫만 말한다
                 self.assertNotIn(f'href="{gone}', html, page)
         self.assertFalse((SITE / "assets/web-pet.js").exists())
-        pro = (SITE / "pro/index.html").read_text(encoding="utf-8")
-        for marker in ('id="pro-sandbox"', 'id="sandboxTabSearch"', 'id="sandboxTabTidy"', 'id="sandboxSearchInput"',
-                       'id="sandboxResults"', 'id="sandboxPreview"', 'id="sandboxApproveBtn"', 'id="sandboxUndoBtn"',
-                       'id="sandboxTidyList"'):
-            self.assertIn(marker, pro)
-
-    def test_pro_sandbox_search_and_tidy_apply_undo_under_100ms(self):
-        import json
-        import shutil
-        import subprocess
-        if not shutil.which("node"):
-            self.skipTest("node 필요")
-        sandbox_js = (SITE / "assets/ro-sandbox.js").read_text(encoding="utf-8")
-        script = r"""
-const assert = require('node:assert/strict');
-function makeEl(id = '') {
-  return {
-    id, value: '', textContent: '', innerHTML: '', hidden: false, disabled: false,
-    classList: { toggle() {}, add() {}, remove() {} },
-    setAttribute() {}, getAttribute() { return null; }, addEventListener() {}, appendChild() {}, querySelector() { return null; }
-  };
-}
-const els = {
-  '#sandboxTabSearch': makeEl('sandboxTabSearch'),
-  '#sandboxTabTidy': makeEl('sandboxTabTidy'),
-  '#sandboxSearchView': makeEl('sandboxSearchView'),
-  '#sandboxTidyView': makeEl('sandboxTidyView'),
-  '#sandboxSearchInput': makeEl('sandboxSearchInput'),
-  '#sandboxResults': makeEl('sandboxResults'),
-  '#sandboxPreview': makeEl('sandboxPreview'),
-  '#sandboxSearchMeta': makeEl('sandboxSearchMeta'),
-  '#sandboxTidyList': makeEl('sandboxTidyList'),
-  '#sandboxTidyStatus': makeEl('sandboxTidyStatus'),
-  '#sandboxApproveBtn': makeEl('sandboxApproveBtn'),
-  '#sandboxUndoBtn': makeEl('sandboxUndoBtn'),
-  '#sandboxResetBtn': makeEl('sandboxResetBtn'),
-  '#sandboxPet': makeEl('sandboxPet'),
-};
-const root = {
-  querySelector(s) { return els[s] || null; },
-  querySelectorAll() { return []; }
-};
-global.window = { addEventListener() {} };
-global.document = {
-  readyState: 'complete',
-  getElementById: () => root,
-  createElement: () => makeEl()
-};
-""" + sandbox_js + r"""
-const sb = window.RoProSandbox;
-assert.ok(sb, 'RoProSandbox initialized');
-const allFiles = sb.getFiles();
-assert.ok(allFiles.length >= 15 && allFiles.length <= 25, '15~25 virtual files');
-const latencies = [];
-
-// 1. Search by kind & time
-const r1 = sb.search('contract pdf last month');
-latencies.push(sb.state.lastLatencyMs);
-assert.ok(r1.length >= 2);
-assert.equal(r1[0].name, 'contract_final_v2.pdf');
-
-// 2. Search by OCR / document content
-const r2 = sb.search('whiteboard OCR TactGate');
-latencies.push(sb.state.lastLatencyMs);
-assert.ok(r2.some(x => x.name === 'IMG_4092_whiteboard_scan.png'));
-
-// 3. Tidy preview -> approve apply -> 1-click undo -> 100% restored
-const before = JSON.stringify(sb.getFiles());
-sb.setMode('tidy');
-latencies.push(sb.state.lastLatencyMs);
-const batch = sb.applyTidy();
-latencies.push(sb.state.lastLatencyMs);
-assert.ok(batch && batch.movedCount >= 5 && batch.heldCount >= 4);
-const afterApply = JSON.stringify(sb.getFiles());
-assert.notEqual(afterApply, before, 'applyTidy moves approved files');
-
-const restoredCount = sb.undoTidy();
-latencies.push(sb.state.lastLatencyMs);
-assert.equal(restoredCount, batch.movedCount + batch.heldCount);
-const afterUndo = JSON.stringify(sb.getFiles());
-assert.equal(afterUndo, before, '1-click undo restores 100% of files to original folder and name');
-
-console.log(JSON.stringify({
-  ok: true,
-  fileCount: allFiles.length,
-  maxLatencyMs: Math.max(...latencies),
-  moved: batch.movedCount,
-  held: batch.heldCount,
-  restored: restoredCount
-}));
-"""
-        r = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=10)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        out = json.loads(r.stdout.strip())
-        self.assertTrue(out["ok"])
-        self.assertGreaterEqual(out["fileCount"], 15)
-        self.assertLessEqual(out["fileCount"], 25)
-        self.assertLessEqual(out["maxLatencyMs"], 100.0)
-        self.assertEqual(out["restored"], out["moved"] + out["held"])
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("swift"), "macOS swift/WKWebView 필요")
     def test_webkit_zero_horizontal_scroll_and_live_dom_interactions(self):
@@ -443,37 +333,11 @@ for page in pages {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.015))
         }
         var evalDone = false
-        var jsScript = "({ overflow: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth) })"
-        if page == "pro/index.html" && w == 1280 {
-            jsScript = """
-            (() => {
-              const inp = document.getElementById('sandboxSearchInput');
-              inp.value = 'whiteboard OCR';
-              inp.dispatchEvent(new Event('input', { bubbles: true }));
-              const resText = document.getElementById('sandboxResults').textContent;
-              document.getElementById('sandboxTabTidy').click();
-              document.getElementById('sandboxApproveBtn').click();
-              const afterApprove = document.getElementById('sandboxTidyStatus').textContent;
-              document.getElementById('sandboxUndoBtn').click();
-              const afterUndo = document.getElementById('sandboxTidyStatus').textContent;
-              return {
-                overflow: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
-                hasOcrHit: resText.includes('IMG_4092_whiteboard_scan.png'),
-                committed: afterApprove.includes('Journal V2 committed'),
-                undone: afterUndo.includes('Undone')
-              };
-            })()
-            """
-        }
+        let jsScript = "({ overflow: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth) })"
         wv.evaluateJavaScript(jsScript) { res, err in
             if let dict = res as? [String: Any] {
                 let ov = (dict["overflow"] as? Int) ?? 999
                 if ov > 0 { failures.append("\(page)@\(Int(w))px overflow=\(ov)") }
-                if page == "pro/index.html" && w == 1280 {
-                    if (dict["hasOcrHit"] as? Bool) != true || (dict["committed"] as? Bool) != true || (dict["undone"] as? Bool) != true {
-                        failures.append("pro/index.html sandbox mismatch: \(dict)")
-                    }
-                }
             } else {
                 failures.append("\(page)@\(Int(w))px eval error: \(String(describing: err))")
             }
@@ -525,22 +389,22 @@ class SiteBrowserTest(unittest.TestCase):
         for path in ("", "ko/", "docs/", "ko/docs/", "pro/", "thanks/", "license/", "privacy/", "terms/", "refund/"):
             for width in (375, 1280):
                 page, requests = self.open(path, width)
-                if path == "license/":
-                    page.wait_for_url("**/pro/**")   # 옛 주소는 /pro로 넘어간다. 넘어간 쪽을 잰다
+                if path in ("pro/", "license/"):
+                    page.wait_for_url(self.base)   # 옛 주소는 홈으로 넘어간다. 넘어간 쪽을 잰다
                 overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
                 self.assertLessEqual(overflow, 0, f"{path} @ {width}px")
                 self.assertTrue(all(u.startswith(self.base) for u in requests), requests)
 
     def test_ro_walks_the_page_and_answers_from_the_page(self):
-        page, requests = self.open("pro/", 1280)
+        page, requests = self.open("privacy/", 1280)
         page.wait_for_selector("#rr-root .rr-body")
         self.assertIn("rr-live", page.get_attribute("html", "class"))
         page.keyboard.press("Alt+r")
         page.wait_for_selector(".rr-panel", state="visible", timeout=5000)
-        page.fill("#rr-q", "how much is pro")
+        page.fill("#rr-q", "how much is it")
         page.keyboard.press("Enter")
-        page.wait_for_function("document.querySelector('.rr-say').textContent.includes('Prices are in USD')", timeout=5000)
-        self.assertIn("$3 a month", page.text_content(".rr-say"))
+        page.wait_for_function("document.querySelector('.rr-say').textContent.includes('paid once')", timeout=5000)
+        self.assertIn("free to download", page.text_content(".rr-say"))
         page.fill("#rr-q", "weather forecast tomorrow")
         page.keyboard.press("Enter")
         page.wait_for_function("document.querySelector('.rr-say').textContent.includes('or the download')", timeout=5000)
@@ -549,7 +413,7 @@ class SiteBrowserTest(unittest.TestCase):
         self.assertTrue(all(u.startswith(self.base) for u in requests), requests)
 
     def test_ro_rests_and_reduced_motion_keeps_it_home(self):
-        page, _ = self.open("pro/", 1280)
+        page, _ = self.open("privacy/", 1280)
         page.wait_for_selector(".rr-toggle")
         page.click(".rr-toggle")
         self.assertEqual(page.get_attribute(".rr-toggle", "aria-pressed"), "true")
@@ -557,7 +421,7 @@ class SiteBrowserTest(unittest.TestCase):
         ctx = self.browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
         self.addCleanup(ctx.close)
         calm = ctx.new_page()
-        calm.goto(self.base + "pro/")
+        calm.goto(self.base + "privacy/")
         calm.wait_for_selector("#rr-root .rr-body")
         before = calm.evaluate("RO_ROAM.state().perch")
         calm.wait_for_timeout(3500)
@@ -565,21 +429,21 @@ class SiteBrowserTest(unittest.TestCase):
         self.assertTrue(calm.is_hidden(".rr-toggle"))
 
     def test_ro_can_be_petted(self):
-        page, _ = self.open("pro/", 1280)
+        page, _ = self.open("privacy/", 1280)
         page.wait_for_selector("#rr-root .rr-body")
         page.click(".rr-toggle")                             # 쉬게 해서 제자리에 둔 뒤 쓰다듬는다(홈 밖에서는 계속 돌아다닌다)
         page.wait_for_function("RO_ROAM.state().st === 'idle'", timeout=5000)
         page.wait_for_timeout(800)
         x, y, w, h = page.eval_on_selector(".rr-body", "e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }")
-        cx, cy = x + w / 2, y + h * 0.35
-        page.mouse.move(cx - 60, cy)
+        cx, cy, a = x + w / 2, y + h * 0.35, w * 0.4          # 몸 안에서만 쓰다듬는다: 몸을 벗어나면 한 번의 쓰다듬기가 끊긴다
+        page.mouse.move(cx - a, cy)
         for i in range(14):                                  # 가만히 얹은 손은 쓰다듬기가 아니다. 왔다 갔다 해야 한다
-            page.mouse.move(cx + 60 if i % 2 == 0 else cx - 60, cy, steps=6)
+            page.mouse.move(cx + a if i % 2 == 0 else cx - a, cy, steps=6)
         page.wait_for_function("RO_ROAM.state().petting", timeout=3000)
         self.assertEqual(page.evaluate("RO_ROAM.state().feeling"), "relief")
 
     def test_ro_fits_small_screens_on_every_page(self):
-        for path in ("pro/", "privacy/"):
+        for path in ("terms/", "privacy/"):
             page, _ = self.open(path, 375)
             page.wait_for_selector("#rr-root .rr-body")
             page.keyboard.press("Alt+r")
@@ -588,16 +452,28 @@ class SiteBrowserTest(unittest.TestCase):
             self.assertGreaterEqual(box[0], 0, path)
             self.assertLessEqual(box[1], 375, path)
 
-    def test_support_and_portal_links_follow_config(self):
+    def test_portal_link_follows_config(self):
         page, _ = self.open("thanks/", 1280)
-        page.evaluate("() => { RO_SITE.support = 'help@example.test'; RO_SITE.portal = 'https://portal.example.test/x'; RO_SITE_APPLY(); }")
-        self.assertEqual(page.get_attribute("[data-support]", "href"), "mailto:help@example.test")
+        page.evaluate("() => { RO_SITE.portal = 'https://portal.example.test/x'; RO_SITE_APPLY(); }")
         self.assertEqual(page.get_attribute("[data-portal]", "href"), "https://portal.example.test/x")
         self.assertTrue(page.is_visible("[data-portal]"))  # 포털은 https 주소가 설정돼 있을 때만 보인다
         page.evaluate("() => { RO_SITE.portal = 'javascript:alert(1)'; RO_SITE_APPLY(); }")
         self.assertEqual(page.get_attribute("[data-portal]", "href"), "https://portal.example.test/x")  # https가 아니면 바뀌지 않는다
 
-    def test_home_hero_and_sandbox_in_browser(self):
+    def test_thanks_title_breaks_between_sentences(self):
+        lines_js = """() => { const e = document.querySelector('h1'), r = document.createRange(), lines = {};
+          const tw = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); let n;
+          while ((n = tw.nextNode())) for (let i = 0; i < n.length; i++) { r.setStart(n, i); r.setEnd(n, i + 1);
+            const b = r.getClientRects()[0]; if (b) { const k = Math.round(b.top); lines[k] = (lines[k] || '') + n.data[i]; } }
+          return Object.keys(lines).sort((a, b) => a - b).map(k => lines[k].replace(/\\u00a0/g, ' ').trim()); }"""
+        # 글꼴(CI의 Linux 등)에 따라 좁은 폭에서는 셋째 줄이 생길 수 있다. 문장 사이에서 꺾이고 ro와 is가 붙어 있는지만 본다
+        for width in (320, 360, 390, 768, 1280):
+            page, _ = self.open("thanks/", width)
+            lines = page.evaluate(lines_js)
+            self.assertEqual(lines[0], "Thank you.", width)
+            self.assertTrue(lines[1].startswith("ro is"), (width, lines))       # 이름과 동사가 갈리지 않는다
+
+    def test_home_hero_in_browser(self):
         for path in ("", "ko/"):
             page, reqs = self.open(path, 1280)
             page.wait_for_function("window.RO_HOME && RO_HOME.state().perch", timeout=5000)
@@ -643,20 +519,23 @@ class SiteBrowserTest(unittest.TestCase):
             doc_page.wait_for_function("window.RO_HOME && RO_HOME.state().perch", timeout=5000)
             self.assertTrue(all(u.startswith(self.base) for u in doc_reqs), doc_reqs)
 
-        page2, reqs2 = self.open("pro/", 1280)
-        page2.fill("#sandboxSearchInput", "whiteboard OCR")
-        self.assertIn("IMG_4092_whiteboard_scan.png", page2.inner_text("#sandboxResults"))
-        page2.click("#sandboxTabTidy")
-        page2.click("#sandboxApproveBtn")
-        self.assertIn("Journal V2 committed", page2.inner_text("#sandboxTidyStatus"))
-        page2.click("#sandboxUndoBtn")
-        self.assertIn("Undone", page2.inner_text("#sandboxTidyStatus"))
-        self.assertTrue(all(u.startswith(self.base) for u in reqs2))
-
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
+
+
+class SiteSearchTest(unittest.TestCase):
+    def test_sitemap_lists_only_indexable_pages_that_exist(self):
+        urls = re.findall(r"<loc>([^<]+)</loc>", (SITE / "sitemap.xml").read_text(encoding="utf-8"))
+        self.assertTrue(urls)
+        self.assertEqual(len(urls), len(set(urls)))
+        for url in urls:
+            self.assertTrue(url.startswith("https://getropet.com/"), url)
+            page = SITE / url.removeprefix("https://getropet.com/") / "index.html"
+            self.assertTrue(page.is_file(), url)
+            self.assertNotIn("noindex", page.read_text(encoding="utf-8"), url)
+        self.assertIn("Sitemap: https://getropet.com/sitemap.xml", (SITE / "robots.txt").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

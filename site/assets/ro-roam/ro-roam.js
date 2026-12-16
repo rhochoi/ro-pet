@@ -10,7 +10,7 @@
   const doc = document, root = doc.documentElement;
   const script = doc.currentScript || [...doc.scripts].find((s) => /ro-roam\.js/.test(s.src)) || {};
   const BASE = (script.dataset && script.dataset.root) || "";          // "" on /, "../" one folder down
-  const PAGE = (script.dataset && script.dataset.page) || "doc";        // home | pro | doc
+  const PAGE = (script.dataset && script.dataset.page) || "doc";        // home | doc
   const $ = (s, r = doc) => r.querySelector(s);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const lerp = (a, b, u) => a + (b - a) * u;
@@ -393,32 +393,28 @@
   const INTENTS = [
     { re: /can i (pet|pat|stroke|hug|cuddle)|\b(pet|pat|stroke|cuddle|hug|scratch) (you|ro|me)\b/, act: "pet", x: "relief", say: "Yes. Gently. Move your cursor back and forth over me, or hold a finger on me.", chips: ["What are you?", "Is it free?"] },
     { re: /what can i do|how do i (use|play)|interact|play with (you|ro)|\btricks?\b/, x: "find", say: "Poke me to ask a question. Pick me up and put me down somewhere nice. Pet me, if you're gentle. Or just read; I'll keep walking.", chips: ["Can I pet you?", "What are you?"] },
-    { re: /\/file|find (a |my )?files?|\bsearch|⌥|option ?r\b|alt ?r\b/, x: "find", at: { pro: "#does" }, go: L("How file search works", "pro/#does"),
-      say: "That's a pro thing. On your Mac, press ⌥R and type what you remember, like “the contract PDF from last month”, and I look on this Mac only. The same shortcut wakes me up here.", chips: ["How much is pro?", "Is my data safe?"] },
-    { re: /handoff|hand.?off|switch(ing)? (ai|tools?)|tokens/, x: "focus", at: { pro: "#does" }, go: L("See pro", "pro/#does"),
-      say: "Out of tokens in one AI tool? /handoff writes a note from the history that tool left on your Mac, hides secrets, and opens the next tool. You paste it. I never send it anywhere.", chips: ["How much is pro?"] },
-    { re: /\/connect|connect.*(ai|tools?)/, x: "focus", at: { pro: "#does" }, go: L("See pro", "pro/#does"),
-      say: "/connect shows which of your AI tools share the same rules and safety hook. I show the exact changes first and write only the ones you approve.", chips: ["What does pro do?"] },
-    { re: /tidy|organi[sz]e|downloads folder|clean ?up|messy/, x: "relief", at: { pro: "#does" }, go: L("See pro", "pro/#does"),
-      say: "Tidying starts as a suggestion. I say where each file could go and move only what you approve. Files you don't need go to a holding folder, not the trash, and one step undoes it all.", chips: ["How much is pro?", "Is my data safe?"] },
-    { re: /price|pricing|cost|how much|\$|\bpay\b|\bbuy|subscri|yearly|monthly|cheap|\bfree\b/, x: "relief", at: { pro: "#price-h" }, go: L("See pricing", "pro/#pricing"),
-      say: "The desktop pet is free to keep. pro is $24 a year or $3 a month, and early supporters pay $19 for the first year. Prices are in USD.", chips: ["What does pro do?", "Can I get a refund?"] },
-    { re: /\bpro\b|feature|what can (you|ro)|what does (it|pro)/, x: "find", at: { pro: "#does" }, go: L("See what pro does", "pro/#does"),
-      say: "pro finds files when you ask, tidies Downloads with undo, and carries your work from one AI tool to the next. Everything happens on your Mac.", chips: ["How much is pro?", "Can I get a refund?"] },
+    { re: /costume|santa|scarf|rudolph|\bhat\b|wardrobe|dress|outfit/, x: "find",
+      say: "Right-click me on your Mac and choose Wardrobe…. The Winter Set is a Santa hat, a scarf and Rudolph: $4.99, paid once, plus tax where it applies. I'm free either way.", links: [L("Read the terms", "terms/")], chips: ["Can I get a refund?", "Is it free?"] },
+    { re: /\bpro\b|subscri|yearly|monthly/, x: "relief",
+      say: "There's no pro anymore, and nothing to subscribe to. I'm free.", chips: ["What can you do?", "Do you have costumes?"] },
+    { re: /price|pricing|cost|how much|\$|\bpay\b|\bbuy|cheap|\bfree\b/, x: "relief",
+      say: "I'm free to download and keep. The only thing for sale is a set of costumes, paid once.", chips: ["Do you have costumes?", "Can I get a refund?"] },
+    { re: /feature|what can (you|ro)|what does it/, x: "find", go: L("See how I work", "docs/"),
+      say: "I wander your desktop, stop when you type, and look up when you open an app. If you allow it, I say a few short lines a day.", chips: ["Is it free?", "Is my data safe?"] },
     { re: /download|install|get (it|ro)|where.*(get|grab)|try (it|ro)|app store/, x: "find", at: { home: ".hero-actions .btn" }, go: L("Go to the download", ""),
       say: "That button is for you. I won't press it. It's a Mac app: Apple Silicon, macOS 13 or later, notarized by Apple, and it updates itself.", chips: ["Does it run on Intel?", "Is my data safe?"] },
     { re: /intel|windows|linux|iphone|android|requirement|macos|apple silicon|\bm[1-4]\b|which mac/, x: "sulk", at: { home: ".hero-actions + p" }, go: L("Back to the front page", ""),
       say: "Apple Silicon Macs with macOS 13 or later. No Intel, no Windows. I'm sorry.", chips: ["Where do I download?"] },
-    { re: /offline|wi-?fi|without internet/, x: "relief", at: { pro: "#faq" }, go: L("Read the questions", "pro/#faq"),
-      say: "Yes. pro runs on your Mac. I go online only to check for updates and to confirm your purchase and renewals.", chips: ["Is my data safe?"] },
-    { re: /privacy|private|safe|secure|data|track|cookie|analytic|spy|upload|cloud|internet|network|local|secret/, x: "relief", at: { home: ".grid--3 .card:nth-child(2)", pro: "#trust" }, links: [L("Read the privacy page", "privacy/")],
-      say: "Your files and searches stay on your Mac. This site sets no cookies, runs no analytics and talks to no other site. The only thing I remember is where I was standing, and only until you close this tab.", chips: ["Does it work offline?", "What does pro do?"] },
-    { re: /refund|cancel|money back|unsubscribe|trial|guarantee/, x: "relief", at: { pro: "#faq" }, links: [L("Refund policy", "refund/")],
-      say: "Yes, within 14 days. If you cancel, pro keeps working until the end of the period you paid for, plus 14 days. Your files and history stay as they are.", chips: ["How much is pro?"] },
-    { re: /how many (macs|devices|computers)|multiple macs|devices|share/, x: "relief", at: { pro: "#faq" }, go: L("Read the questions", "pro/#faq"),
-      say: "One: the Mac you buy it on. A subscription can't move to another Mac.", chips: ["How much is pro?"] },
-    { re: /support|contact|help|email|bug|broken|didn'?t turn on|not working|order|invoice/, x: "uneasy", at: { pro: "#faq" }, go: L("Read the questions", "pro/#faq"),
-      say: "If pro didn't turn on after you paid, keep ro open and online for a minute. Still free? The support address isn't live yet; it will be on the pro page under Questions.", chips: ["Can I get a refund?"] },
+    { re: /offline|wi-?fi|without internet/, x: "relief", links: [L("Read the privacy page", "privacy/")],
+      say: "Yes. I live on your Mac. I go online to check for updates, to pick up a costume you bought, and to send an answer if you said I may.", chips: ["Is my data safe?"] },
+    { re: /privacy|private|safe|secure|data|track|cookie|analytic|spy|upload|cloud|internet|network|local|secret/, x: "relief", links: [L("Read the privacy page", "privacy/")],
+      say: "Your files stay on your Mac. I never see what you type or what is on your screen. This site sets no cookies, runs no analytics and talks to no other site. The only thing I remember is where I was standing, and only until you close this tab.", chips: ["Does it work offline?", "What can you do?"] },
+    { re: /refund|cancel|money back|unsubscribe|trial|guarantee/, x: "relief", links: [L("Refund policy", "refund/")],
+      say: "Yes, within 14 days of paying. The costumes stay with me even after a refund.", chips: ["Do you have costumes?"] },
+    { re: /how many (macs|devices|computers)|multiple macs|devices|share/, x: "relief", links: [L("Read the terms", "terms/")],
+      say: "I'm free on every Mac. Costumes stay on the Mac you bought them on.", chips: ["Do you have costumes?"] },
+    { re: /support|contact|help|email|bug|broken|didn'?t (turn on|show up|arrive)|not working|order|invoice/, x: "uneasy",
+      say: "If a costume didn't arrive after you paid, keep me open and online for a minute, then press the button in Wardrobe again. Still nothing? Write to support@getropet.com.", chips: ["Can I get a refund?"] },
     { re: /who (made|built|created)|team|company|author|github|open source|release notes?|changelog/, x: "calm", links: [L("Release notes", GITHUB)],
       say: "Release notes live on GitHub.", chips: ["What are you?"] },
     { re: /\brest\b|sleep|shh+|shush|quiet|stay (here|put|still)|go away|leave me|calm down|settle|enough|freeze|be still|stop/, act: "rest", x: "sulk",
@@ -430,7 +426,7 @@
     { re: /^(hi|hello|hey|yo|hiya|howdy|sup)\b|good (morning|evening|afternoon)/, x: "relief", say: "Hi. I won't bother you. I'm just taking a walk. Ask me something if you like.", chips: ["What are you?", "Is it free?", "Is my data safe?"] },
     { re: /\b(bye|goodbye|see ya|see you|later|cya)\b/, act: "close", x: "relief", say: "Bye. I'll be around." },
     { re: /what (are|is) (you|ro|this)|who (are|is) (you|ro)|about (you|ro)|^ro\??$|tell me about|what do you do|what does ro do/, x: "relief", at: { home: "@home" }, go: L("Meet me on the front page", ""),
-      say: "I'm ro. I live on your Mac, wander your desktop, notice what you're doing, and keep quiet. Right now I'm doing the same thing on this page.", chips: ["Is it free?", "What does pro do?"] },
+      say: "I'm ro. I live on your Mac, wander your desktop, notice what you're doing, and keep quiet. Right now I'm doing the same thing on this page.", chips: ["Is it free?", "What can you do?"] },
     { re: /[ㄱ-힝]/, x: "relief", say: "안녕하세요. 이 사이트에서는 영어로만 말해요. 앱 안에서는 한국어로도 이야기할 수 있어요.", chips: ["What are you?"] },
   ];
   const FALLBACK = { x: "sulk", say: "I only know what's written on this site, and I'd rather not guess. Try asking about the price, privacy, or the download.", chips: ["Is it free?", "Is my data safe?", "Where do I download?"] };
