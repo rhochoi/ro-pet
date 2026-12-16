@@ -1,11 +1,6 @@
-// Values that come from accounts we have not opened yet. Fill them in before the sales launch (docs/SITE-PLAN.md P4·P5).
-// Empty value = the link stays hidden or disabled instead of broken.
+// Values that come from outside accounts. Empty value = the link stays hidden instead of broken.
+// 결제는 앱의 옷장에서만 시작한다(설치 토큰이 있어야 산 Mac에 코스튬이 온다). 사이트에는 결제 링크를 두지 않는다
 window.RO_SITE = {
-  checkout: {
-    // 비워 둔다: 사이트에서 바로 결제하면 설치 토큰이 없어 pro가 자동으로 켜지지 않는다(키 입력 칸 없음). 결제는 앱의 Get pro…에서만 시작한다
-    yearly: "",
-    monthly: "",
-  },
   portal: "https://polar.sh/robot/portal",
 };
 
@@ -13,13 +8,6 @@ window.RO_SITE = {
   const cfg = window.RO_SITE;
   const ok = (u) => typeof u === "string" && /^https:\/\//.test(u);
   function apply() {
-    document.querySelectorAll("[data-checkout]").forEach((a) => {
-      const url = cfg.checkout[a.dataset.checkout];
-      if (!ok(url)) return;   // stays "Coming soon"
-      a.href = url;
-      a.removeAttribute("aria-disabled");
-      a.textContent = a.dataset.label || a.textContent;
-    });
     document.querySelectorAll("[data-portal]").forEach((el) => {
       if (ok(cfg.portal)) { el.href = cfg.portal; el.hidden = false; }
     });
