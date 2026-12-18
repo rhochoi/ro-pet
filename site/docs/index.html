@@ -37,6 +37,7 @@
       <tr><td>click, pet, pick up, shake, or drop it</td><td>reacts to each one.</td></tr>
       <tr><td>open an app, or bring Mail or a chat app forward</td><td>looks up. Only the app's name is used, nothing inside it.</td></tr>
       <tr><td>leave it untouched for 75 seconds</td><td>nods off, and wakes when you click it.</td></tr>
+      <tr><td>play music in Music or Spotify</td><td>dances: its head and body sway in a smooth half-second loop, and it settles when the music stops. ro only learns that music is playing, never which song.</td></tr>
       <tr><td>keep your Mac busy</td><td>walks faster in the menu bar. If the CPU stays above 85% for a minute, it shows the busiest app's name once, with Open Activity Monitor and Not today. Once per app per day.</td></tr>
     </tbody>
   </table></div>
@@ -63,10 +64,10 @@
 
   <h2 id="controls" data-perch="controls">Controls</h2>
   <ul>
-    <li><b>Right-click ro</b> to stop walking or send it to the menu bar.</li>
-    <li><b>Right-click ro → Wardrobe…</b> to try on costumes. Closing the wardrobe puts back anything you were only trying on.</li>
-    <li><b>The ro menu</b> has Open panel, Wardrobe, Send to menu bar, Language (English or 한국어), Notice my pauses, Reactions, Open at login, Send feedback, Check for updates, and Quit.</li>
-    <li><b>Click ro</b> to open its small panel, where you can set its color, material and size.</li>
+    <li><b>Click ro</b> to open its window. It opens on a note, ready to type. Start a line with <code>#</code> for a title, <code>-</code> for a list, or <code>[]</code> for a to-do, then press space. Your note is saved only on this Mac, in <code>~/.ro/notes.md</code>.</li>
+    <li><b>Look and Wardrobe</b> are one tap away, from the icons at the top of the window. There you set ro's color, material and size. <b>Right-click ro → Wardrobe…</b> goes straight to costumes. Closing the wardrobe puts back anything you were only trying on.</li>
+    <li><b>Right-click ro</b> to open the menu: Open or Close panel, Wardrobe, Send to menu bar or Bring to desktop, Call to bottom right, Language (English or 한국어), Notice my pauses, ro's questions, Reactions, Open at login, Send feedback, Check for updates, and Quit. You can also stop walking there.</li>
+    <li><b>In the menu bar,</b> a click opens the note. The menu is on right-click (or Control-click).</li>
   </ul>
 
   <h2 id="privacy" data-perch="privacy">Privacy</h2>
@@ -74,12 +75,13 @@
     <div>
       <div class="row"><span>Whether you're typing</span><span>Used</span></div>
       <div class="row"><span>The name of the front app</span><span>Used</span></div>
+      <div class="row"><span>Whether music is playing</span><span>Used, never the song</span></div>
       <div class="row"><span>The internet</span><span>Update checks, once a day</span></div>
     </div>
     <div>
       <div class="row"><span>What you type</span><span class="no">Never</span></div>
       <div class="row"><span>Your screen and window titles</span><span class="no">Never</span></div>
-      <div class="row"><span>Your files</span><span class="no">Never</span></div>
+      <div class="row"><span>Your files and notes</span><span class="no">Never sent</span></div>
     </div>
   </div>
   <p>If ro ever asks you a question in its bubble, your answers stay on your Mac unless you choose to send them. ro asks that once and remembers your choice. The full details are on the <a href="../privacy/">privacy page</a>.</p>
