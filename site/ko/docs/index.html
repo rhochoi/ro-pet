@@ -37,6 +37,7 @@
       <tr><td>누르기, 쓰다듬기, 들기, 흔들기, 떨어뜨리기에</td><td>하나하나 반응해요.</td></tr>
       <tr><td>앱을 열거나 Mail·메신저가 앞에 오면</td><td>고개를 들어요. 앱 이름만 쓰고 안의 내용은 보지 않아요.</td></tr>
       <tr><td>75초 동안 건드리지 않으면</td><td>꾸벅 졸고, 누르면 깨요.</td></tr>
+      <tr><td>Music이나 Spotify로 음악을 틀면</td><td>춤을 춰요. 머리와 몸이 0.5초 주기로 부드럽게 흔들리고, 음악이 멈추면 가라앉아요. 음악이 재생 중이라는 것만 알고 어떤 곡인지는 몰라요.</td></tr>
       <tr><td>Mac이 바쁘면</td><td>메뉴 막대에서 더 빨리 걸어요. CPU가 1분 동안 85% 넘게 이어지면 가장 바쁜 앱 이름을 한 번 알려 줘요(활성 상태 보기 열기, 오늘은 그만). 같은 앱은 하루 한 번이에요.</td></tr>
     </tbody>
   </table></div>
@@ -63,10 +64,10 @@
 
   <h2 id="controls" data-perch="controls">조작</h2>
   <ul>
-    <li><b>ro를 우클릭</b>해서 걷기를 멈추거나 메뉴 막대로 올려 둘 수 있어요.</li>
-    <li><b>ro 우클릭 → 옷장…</b>에서 코스튬을 입혀 볼 수 있어요. 입어 보기만 한 건 창을 닫으면 원래대로 돌아가요.</li>
-    <li><b>ro 메뉴</b>에는 열어보기, 옷장, 메뉴 막대에 올려두기, 언어(English·한국어), 쉬는 틈 알아채기, 반응, 로그인 시 자동 실행, 의견 보내기, 업데이트 확인, 종료가 있어요.</li>
-    <li><b>ro를 누르면</b> 작은 창이 열리고, 색·재질·크기를 바꿀 수 있어요.</li>
+    <li><b>ro를 누르면</b> 창이 열리고, 메모가 먼저 나와요. 바로 쓰면 돼요. 줄 맨 앞에 <code>#</code>은 제목, <code>-</code>는 목록, <code>[]</code>는 할 일이 되고, 그 뒤에 스페이스를 누르면 적용돼요. 메모는 이 Mac의 <code>~/.ro/notes.md</code>에만 저장돼요.</li>
+    <li><b>꾸미기와 옷장</b>은 창 위쪽 아이콘에서 한 번에 열려요. 색·재질·크기는 거기서 바꿔요. <b>ro 우클릭 → 옷장…</b>은 바로 코스튬으로 가요. 입어 보기만 한 건 옷장을 닫으면 원래대로 돌아가요.</li>
+    <li><b>ro를 우클릭</b>하면 메뉴가 열려요: 창 열기·닫기, 옷장, 메뉴 막대에 올려두기·바탕화면으로 부르기, 오른쪽 아래로 부르기, 언어(English·한국어), 쉬는 틈 알아채기, ro의 질문, 반응, 로그인 시 자동 실행, 의견 보내기, 업데이트 확인, 종료가 있어요. 걷기를 멈추는 것도 여기서 해요.</li>
+    <li><b>메뉴 막대에서는</b> 누르면 메모가 열려요. 메뉴는 우클릭(또는 Control-클릭)이에요.</li>
   </ul>
 
   <h2 id="privacy" data-perch="privacy">개인정보</h2>
@@ -74,12 +75,13 @@
     <div>
       <div class="row"><span>지금 타이핑 중인지</span><span>써요</span></div>
       <div class="row"><span>앞에 있는 앱 이름</span><span>써요</span></div>
+      <div class="row"><span>음악이 재생 중인지</span><span>써요(곡은 몰라요)</span></div>
       <div class="row"><span>인터넷</span><span>하루 한 번 업데이트 확인</span></div>
     </div>
     <div>
       <div class="row"><span>무엇을 쳤는지</span><span class="no">안 봐요</span></div>
       <div class="row"><span>화면과 창 제목</span><span class="no">안 봐요</span></div>
-      <div class="row"><span>파일</span><span class="no">안 봐요</span></div>
+      <div class="row"><span>파일과 메모</span><span class="no">보내지 않아요</span></div>
     </div>
   </div>
   <p>ro가 말풍선으로 질문을 하더라도, 답은 보내기로 고르지 않는 한 Mac 안에만 남아요. 보낼지는 한 번만 묻고 그 답을 기억해요. 자세한 내용은 <a href="../../privacy/">개인정보 페이지</a>(영어)에 있어요.</p>
