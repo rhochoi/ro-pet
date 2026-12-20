@@ -499,6 +499,8 @@ class SiteBrowserTest(unittest.TestCase):
             for path in ("", "ko/"):
                 p, _ = self.open(path, width)
                 self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, (path, width))
+                p.add_style_tag(content="* { letter-spacing: .02em !important }")          # 글자 폭이 넓은 글꼴(Noto 등)을 흉내 낸다
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, (path, width, "넓은 글꼴"))
         calm = self.browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
         self.addCleanup(calm.close)
         still = calm.new_page()
