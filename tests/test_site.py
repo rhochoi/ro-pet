@@ -201,10 +201,10 @@ class SiteRoamStaticTest(unittest.TestCase):
             html = (SITE / page).read_text(encoding="utf-8")
             self.assertIn('<script src="../assets/ro-roam/ro-roam.js"', html, page)
             self.assertIn('href="../assets/ro-roam/ro-roam.css"', html, page)
-        for page in HOME_PAGES:   # 홈·문서에는 ro-home 하나만 돌아다닌다(ro-roam의 문답을 싣지 않는다)
+        for page in HOME_PAGES:   # 홈·문서에는 ro가 하나씩만 있다(ro-roam의 문답을 싣지 않는다)
             html = (SITE / page).read_text(encoding="utf-8")
             self.assertNotIn("ro-roam", html, page)
-            self.assertIn("assets/ro-home.js", html, page)
+            self.assertIn("assets/ro-home.js" if "docs/" in page else "assets/memo.js", html, page)
 
     def test_roam_sends_nothing_and_stores_little(self):
         js = self.JS.read_text(encoding="utf-8")
@@ -274,30 +274,24 @@ class SiteTruthTest(unittest.TestCase):
 class SiteInteractiveTest(unittest.TestCase):
     """살아 있는 인터랙티브 웹 펫(site/index.html) 검증."""
 
-    def test_home_hero_has_one_ro(self):
-        css = (SITE / "assets/home.css").read_text(encoding="utf-8")
-        for rel in ("assets/home.js", "assets/ro-home.js"):
+    def test_home_and_docs_scripts_send_nothing(self):
+        for rel in ("assets/memo.js", "assets/ro-home.js"):
             js = (SITE / rel).read_text(encoding="utf-8").replace('"http://www.w3.org/2000/svg"', "")   # SVG 이름공간은 요청이 아니다
-            for call in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "localStorage", "sessionStorage", "document.cookie", "http://", "https://"):
+            for call in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "document.cookie", "http://", "https://"):
                 self.assertNotIn(call, js, rel)
-        roh = (SITE / "assets/ro-home.js").read_text(encoding="utf-8")
-        self.assertIn("TYPING_MS = 2500", roh)                    # 앱과 같은 기준(IdleTracker.typingBelow = 2.5)
-        self.assertIn("typingBelow = 2.5", (SITE.parent / "ro/pet_mac.swift").read_text(encoding="utf-8"))
-        self.assertIn("> 75000", (SITE.parent / "ro/pet_ui/pet.js").read_text(encoding="utf-8"))   # 문서의 '75초'
-        self.assertIn("color-scheme: dark", css)                  # 다크 전용
-        self.assertNotIn("prefers-color-scheme", css)
+        self.assertIn("TYPING_MS = 2500", (SITE / "assets/ro-home.js").read_text(encoding="utf-8"))   # 앱과 같은 기준(IdleTracker.typingBelow = 2.5)
+        # 앱 편집기는 닫힐 때 /api/notes로 보낸다. 홈에서는 그 fetch를 이 브라우저의 저장소로 바꿔 끼운다
+        self.assertIn("function makeRoNote(bubble, apiPost, TOKEN, fetch) {", (SITE / "assets/note.js").read_text(encoding="utf-8"))
+        css = (SITE / "assets/memo.css").read_text(encoding="utf-8")
         self.assertIn("prefers-reduced-motion", css)
-        for bad in ("box-shadow", "gradient", "F3874E", "text-transform: uppercase"):
+        for bad in ("F3874E", "text-transform:uppercase", "url("):
             self.assertNotIn(bad, css)
         for page in ("index.html", "ko/index.html"):
             html = (SITE / page).read_text(encoding="utf-8")
-            self.assertEqual(html.count('data-try="'), 6, page)  # 찾을 반응 여섯
             self.assertIn("ro-pet.dmg", html, page)
-            self.assertIn("data-copy", html, page)                 # 폰: 받기 대신 Mac에서 열 주소 복사
             self.assertIn('href="docs/"', html, page)
-            for gone in ("pro/", "Polar", "$", "₩"):              # 홈은 무료 펫만 말한다
+            for gone in ("pro/", "Polar"):              # 결제 버튼은 없다. 코스튬은 앱의 옷장에서 산다
                 self.assertNotIn(f'href="{gone}', html, page)
-        self.assertFalse((SITE / "assets/web-pet.js").exists())
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("swift"), "macOS swift/WKWebView 필요")
     def test_webkit_zero_horizontal_scroll_and_live_dom_interactions(self):
@@ -473,51 +467,67 @@ class SiteBrowserTest(unittest.TestCase):
             self.assertEqual(lines[0], "Thank you.", width)
             self.assertTrue(lines[1].startswith("ro is"), (width, lines))       # 이름과 동사가 갈리지 않는다
 
-    def test_home_hero_in_browser(self):
-        for path in ("", "ko/"):
+    def test_home_note_stays_in_the_browser(self):
+        for path, first in (("", "I won’t bother you."), ("ko/", "귀찮게 안 할게.")):
             page, reqs = self.open(path, 1280)
-            page.wait_for_function("window.RO_HOME && RO_HOME.state().perch", timeout=5000)
-            self.assertEqual(page.locator("#roh").count(), 1)          # 페이지 위에 ro 하나
-            page.click("#try-type")
-            page.keyboard.type("hello")                               # 치는 동안 멈추고 집중 표정
-            st = page.evaluate("RO_HOME.state()")
-            self.assertTrue(st["typing"]); self.assertEqual(st["face"], "focus")
-            page.click("[data-act=app]")
-            page.eval_on_selector("[data-act=cpu]", "e => { e.value = 90; e.dispatchEvent(new Event('input')); }")
-            found = page.evaluate("RO_HOME.state().found")
-            for key in ("type", "app", "busy"):
-                self.assertIn(key, found)
-            self.assertEqual(page.text_content("[data-count]"), "3")
-            self.assertTrue(page.is_visible("[data-unlock]"))          # 셋을 찾으면 '데려가기'가 열린다
-            self.assertIn("done", page.get_attribute('[data-try="type"]', "class"))
-            page.wait_for_function("!RO_HOME.state().typing", timeout=4000)   # 2.5초 뒤 다시 걷는다
-            page.evaluate("window.scrollTo(0, 0)")
-            page.wait_for_function("(() => { const r = document.getElementById('roh').getBoundingClientRect(); const m = RO_HOME.state().mode; return (m === 'idle' || m === 'walk') && r.top > 0 && r.bottom < innerHeight; })()", timeout=8000)
-            box = page.eval_on_selector("#roh", "e => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }")
-            page.mouse.move(*box); page.mouse.down()
-            self.assertEqual(page.evaluate("RO_HOME.state().mode"), "drag")   # 들면 따라온다
-            page.mouse.move(box[0] + 60, box[1] + 40, steps=5); page.mouse.up()
-            self.assertIn("carry", page.evaluate("RO_HOME.state().found"))
-            self.assertTrue(all(u.startswith(self.base) for u in reqs), reqs)
+            page.wait_for_function("window.RO && !RO.state().ghost && document.querySelectorAll('.nb').length > 2", timeout=8000)
+            self.assertIn(first, page.inner_text("#noteEditor"))
+            self.assertIsNone(page.evaluate("localStorage.getItem('ro-home-note')"))     # 구경만 하면 남기지 않는다
+            page.keyboard.type("milk")                                                   # 누르지 않고 쳐도 메모에 들어간다
+            self.assertTrue(page.evaluate("RO.state().typing"))
+            self.assertFalse(page.evaluate("RO.state().walking"))                        # 치는 동안 멈춘다
+            page.evaluate("dispatchEvent(new Event('pagehide'))")                        # 앱 편집기는 이때 한 번 더 보낸다
+            page.goto(self.base + "privacy/")
+            page.goto(self.base + path)
+            page.wait_for_function("document.querySelector('#noteEditor').textContent.includes('milk')", timeout=5000)
+            self.assertFalse([u for u in reqs if "api" in u or not u.startswith(self.base)], reqs)
+            page.click("#clear")
+            self.assertIsNone(page.evaluate("localStorage.getItem('ro-home-note')"))
+
+    def test_home_reactions_secret_and_phone(self):
+        page, _ = self.open("", 1280)
+        page.evaluate("document.querySelector('#react').scrollIntoView()")
+        for act in ("type", "pet", "app", "music", "sleep", "busy"):
+            page.click(f"[data-a={act}]")
+            self.assertEqual(page.evaluate("RO.state().react"), act)
+        page.click("#secret")
+        page.keyboard.type("my secret")
+        self.assertNotIn("my secret", page.evaluate("JSON.stringify(localStorage)"))
+        page.click(".rack [data-c=hat]")
+        self.assertEqual(page.get_attribute("#cos", "data-k"), "hat")
+        for width in (360, 768, 1920):
+            for path in ("", "ko/"):
+                p, _ = self.open(path, width)
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, (path, width))
+                p.add_style_tag(content="* { letter-spacing: .02em !important }")          # 글자 폭이 넓은 글꼴(Noto 등)을 흉내 낸다
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, (path, width, "넓은 글꼴"))
         calm = self.browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
         self.addCleanup(calm.close)
         still = calm.new_page()
         still.goto(self.base)
-        still.wait_for_function("window.RO_HOME && RO_HOME.state().perch", timeout=5000)
-        first = still.evaluate("RO_HOME.state().perch")
-        still.wait_for_timeout(3000)
-        self.assertEqual(still.evaluate("RO_HOME.state()")["perch"], first)   # 동작 줄이기: 제자리
-        self.assertEqual(still.evaluate("RO_HOME.state().mode"), "idle")
+        still.wait_for_function("window.RO")
+        still.wait_for_timeout(300)
+        x = still.evaluate("RO.state().x")
+        still.wait_for_timeout(2500)
+        self.assertAlmostEqual(still.evaluate("RO.state().x"), x, delta=1)               # 동작 줄이기: 제자리
         phone = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
         self.addCleanup(phone.close)
         tap = phone.new_page()
         tap.goto(self.base + "ko/")
-        self.assertTrue(tap.is_visible(".hero .dl-phone"))            # 폰: 받기 대신 Mac에서 열 주소 복사
-        self.assertTrue(tap.is_hidden(".hero .dl-mac"))
+        tap.wait_for_function("window.RO")
+        self.assertEqual(tap.inner_text("#dl"), "Mac에서 받을 링크 복사")                    # 폰: 받기 대신 Mac에서 열 주소 복사
         for path in ("docs/", "ko/docs/"):
             doc_page, doc_reqs = self.open(path, 1280)
             doc_page.wait_for_function("window.RO_HOME && RO_HOME.state().perch", timeout=5000)
             self.assertTrue(all(u.startswith(self.base) for u in doc_reqs), doc_reqs)
+
+    def test_home_without_scripts_still_offers_the_download(self):
+        ctx = self.browser.new_context(java_script_enabled=False)
+        self.addCleanup(ctx.close)
+        page = ctx.new_page()
+        for path in ("", "ko/"):
+            page.goto(self.base + path)
+            self.assertTrue(page.is_visible("noscript a.pill"))
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
