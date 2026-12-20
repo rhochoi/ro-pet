@@ -146,3 +146,5 @@ details p { margin: 12px 0 0; font-size: 16px; line-height: 1.65; color: var(--t
   .popwin { animation: none; opacity: 1; }
 }
 @media print { #roh { display: none; } }
+/* 한국어는 낱말 중간에서 줄을 바꾸지 않는다(긴 주소만 예외) */
+:lang(ko) { word-break: keep-all; overflow-wrap: break-word; }
