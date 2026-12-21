@@ -342,7 +342,9 @@ function frame(n) {
   else if (hatY < 0) { hatV += 2900 * dt; hatY += hatV * dt; if (hatY >= 0) { hatY = 0; squash = -7; touched = n + 1500; ink(x, y - 70 * k, 12, 60 + 30 * k, 10 + 3 * k); } }
   for (const g of parts) g.setAttribute("transform", g.className.baseVal === "scarf" ? `translate(${cur5[2] + db} ${cur5[3]})` : `translate(${hx} ${hy})`);
   const h = 92 * 156 / 186, bob = walk ? -Math.abs(Math.sin(n / (130 / Math.sqrt(rush)))) * 3 * k : 0, br = calm || grab ? 0 : Math.sin(n / (f === "sleep" ? 1100 : 620)) * (f === "sleep" ? .028 : .016), sp = clamp(squashP, -.4, .35), hide = n < gone, spin = mode === "hop" && hop.spin ? hop.t * 360 : 0;
-  const lean = clamp(-vx, -14, 14) + (walk && rush > 1 ? Math.sign(aim - u) * 9 : 0), tr = (dY) => `translate(${x - 92 * .42}px,${y - h * .97 + bob + dY}px) scale(${hide ? 0 : k * (1 - sp * .6)},${hide ? 0 : k * (1 + br + sp)}) rotate(${lean + spin}deg)`;
+  const lean = clamp(-vx, -14, 14) + (walk && rush > 1 ? Math.sign(aim - u) * 9 : 0), w = Math.max(1, Math.round(184 * k) / 2), z = hide ? 0 : 92 * k / w, tr = (dY) => `translate(${x - w * .42}px,${y - h * w / 92 * .97 + bob + dY}px) scale(${z * (1 - sp * .6)},${z * (1 + br + sp)}) rotate(${lean + spin}deg)`;
+  // Grow by laying ro out bigger, not with scale(): scaling stretches the 92px picture and shows its pixels.
+  R.style.width = C.style.width = w + "px";
   R.style.transform = tr(0); C.style.transform = tr(hatY);
   $("#dock svg").style.visibility = docked === "page" ? "hidden" : "";
   const gw = Math.max(44, 84 * k), gh = Math.max(44, 78 * k); G.style.cssText = `width:${gw}px;height:${gh}px;transform:translate(${x - 40 * k - (docked ? 9 : 0)}px,${y - gh + (docked ? 4 : 0)}px);${hide || docked === "mac" || carry ? "visibility:hidden" : ""}`;
