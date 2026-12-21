@@ -22,7 +22,7 @@ class TactTest(unittest.TestCase):
         self.log = str(Path(self.tmp.name) / "log")
         self.clock = Clock()
         self.g = tact.TactGate(self.home, self.log, self.clock)
-        config.update(self.home, pro_nudges=True)
+        config.update(self.home, moment_on=True)
         self.g.on_sensor({"type": "front", "app": "Finder", "t": T0 - 100})
         self.g.on_sensor({"type": "idle", "seconds": 30, "t": T0})
 
@@ -30,7 +30,7 @@ class TactTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_nothing_before_consent(self):
-        config.update(self.home, pro_nudges=False)
+        config.update(self.home, moment_on=False)
         self.assertEqual(self.g.decide("dmg_installed")[0], tact.QUIET)
 
     def test_level2_when_calm(self):

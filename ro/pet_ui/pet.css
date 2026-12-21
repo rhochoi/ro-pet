@@ -4,7 +4,6 @@
     --chalk-soft: #F2F2F2;
     --chalk-muted: #7A7A7A;
     --accent: #FF4B1F;
-    --ro-orange: #F3874E;  /* ro 몸통 전용. 예외 표시의 --accent보다 채도를 낮췄다(OKLCH 0.73 / 0.15 / 47) */
     --accent-text: #9E250A;  /* APCA Lc 85 on 흰 면 (docs/UX-STATUS-SETTINGS-RESEARCH.md ③) */
     --selected: var(--panel-fg);  /* 선택됨은 잉크 면(docs/DESIGN-SYSTEM.md 2.1) */
     --bot-fill: var(--chalk);
@@ -54,7 +53,7 @@
   body.web { background: #DCD6CA; overflow-y: auto; }
   body.web .stage { min-height: 398px; }
   @media (prefers-color-scheme: dark) {
-    body.web { background: #2F2C28; }
+    body.web { background: #2C2C2E; }  /* 갈색 기운 없는 회색(밤색 거절) */
   }
   .stage {
     position: relative;
@@ -200,7 +199,7 @@
   }
   .close-x-btn:hover { background: var(--panel-soft); color: var(--panel-fg); }
   /* 세그먼트: 탭과 설정 선택지가 같은 모양을 쓴다 */
-  .nav-tabs, .segmented {
+  .segmented {
     display: flex;
     gap: 0;
     height: var(--control);
@@ -208,8 +207,7 @@
     background: var(--panel-soft);
     border-radius: 999px;
   }
-  .nav-tabs { grid-column: 1 / -1; grid-row: 2; }
-  .nav-tab, .segmented .opt-btn {
+  .segmented .opt-btn {
     flex: 1 1 0;
     min-width: 0;
     height: var(--control-sm);
@@ -224,13 +222,25 @@
     cursor: pointer;
     transition: background-color 0.14s ease, color 0.14s ease;
   }
-  .nav-tabs .nav-tab { flex: 1 1 auto; white-space: nowrap; }  /* 'Settings'와 배지가 한 줄에 들어가게 탭 폭은 글자 길이를 따른다 */
-  .nav-tab:hover, .segmented .opt-btn:hover { background: transparent; color: var(--panel-fg); }
-  .nav-tab.active, .segmented .opt-btn.active,
-  .nav-tab.active:hover, .segmented .opt-btn.active:hover { background: var(--selected); color: var(--panel-bg); }
+  .segmented .opt-btn:hover { background: transparent; color: var(--panel-fg); }
+  .segmented .opt-btn.active,
+  .segmented .opt-btn.active:hover { background: var(--selected); color: var(--panel-bg); }
 
   /* 탭 내용. 스크롤해도 좌우 여백이 달라지지 않게 막대를 숨기고, 포커스 링이 잘리지 않게 양쪽을 같이 넓힌다 */
   .tab-pane { display: none; flex-direction: column; gap: 12px; }
+  /* 첫 실행 동의: 먹 덩어리 하나(머리), 같은 무게의 두 버튼 */
+  .consent.active { gap: 16px; margin: 0; overflow: visible; }
+  .consent-head { display: flex; flex-direction: column; gap: 16px; padding: 16px; border-radius: 12px; background: var(--panel-fg); color: var(--panel-bg); }
+  .consent-ro { display: block; fill: currentColor; }
+  .consent-ro .consent-eye { fill: var(--panel-fg); }
+  .consent-title { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 600; }
+  .consent-rows { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+  .consent-rows > div { display: flex; gap: 8px; align-items: baseline; }
+  .consent-rows dt { width: 56px; flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .consent-rows dd { margin: 0; font-size: 13px; line-height: 1.4; }
+  .consent-note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--muted); }
+  .consent-actions { display: flex; gap: 8px; }
+  .consent-btn { flex: 1 1 0; min-height: 44px; border: 0; border-radius: 999px; background: var(--panel-fg); color: var(--panel-bg); font: 600 13px/1 inherit; cursor: pointer; }
   .tab-pane.active {
     display: flex;
     flex: 1 1 auto;
@@ -347,7 +357,6 @@
   .act-summary { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--panel-fg); }
   .act-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .timeline-head-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .orange-tag { font-size: 12px; font-weight: 600; color: var(--muted); }
   .timeline-counter { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .timeline-row {
     display: grid;
@@ -523,6 +532,17 @@
     30% { transform: rotate(-3deg); }
     65% { transform: rotate(2.5deg); }
   }
+  /* 몸으로 답하기: 상태창에서 값을 바꿀 때 한 번(pet.js answerWithBody). 바닥을 기준으로 늘고 뛰고 앉는다 */
+  .pet-wrap[data-answer] .ro-bot { transform-origin: 50% 100%; }
+  .pet-wrap[data-answer="stretch"] .ro-bot { animation: answerStretch 0.42s cubic-bezier(.34, 1.56, .64, 1); }
+  .pet-wrap[data-answer="hop"] .ro-bot { animation: answerHop 0.36s ease-out; }
+  .pet-wrap[data-answer="settle"] .pill-head { animation: answerSettle 0.36s ease-out; }
+  @keyframes answerStretch { 0%, 100% { transform: scale(1, 1); } 45% { transform: scale(0.96, 1.07); } }
+  @keyframes answerHop { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(calc(-1.6 * var(--u))); } }
+  @keyframes answerSettle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(calc(0.8 * var(--u))); } }
+  @media (prefers-reduced-motion: reduce) {
+    .pet-wrap[data-answer] .ro-bot, .pet-wrap[data-answer] .pill-head { animation: none; }
+  }
   @media (prefers-reduced-motion: reduce) {
     /* 움직임 없이 뱃지만 보인다: 몸짓도, 머리 기울임도, 점 튀기도 끈다 */
     .pet-wrap[data-react] .ro-bot { animation: none; }
@@ -546,7 +566,7 @@
   .pill {
     background: var(--bot-fill);
     border-radius: 999px;
-    translate: calc(var(--sx, 0px) + var(--look-x, 0px)) calc(var(--sy, 0px) + var(--look-y, 0px));
+    translate: calc(var(--sx, 0px) + var(--look-x, 0px) + var(--cos-dx, 0px)) calc(var(--sy, 0px) + var(--look-y, 0px) + var(--cos-dy, 0px));
     transition:
       width 0.34s cubic-bezier(.22, 1, .36, 1),
       transform 0.28s cubic-bezier(.22, 1, .36, 1),
@@ -623,6 +643,7 @@
   /* 머리의 알림 점·음소거 배지는 모서리 밖으로 걸친다. 유리 장식(::before·::after·.g-env)은 각자 둥근 모서리로 잘리므로
      머리 층만 넘침을 허용한다(2026-11-17: 유리 재질에서 주황 점이 잘려 보였다) */
   body.material-glass .pill-head { overflow: visible; }
+  body.material-glass .pill-body { overflow: visible; }  /* 목도리가 몸 층 밖으로 걸친다(코스튬). 유리 장식은 .g-env가 각자 모서리로 자른다 */
   /* 가는 하이라이트 줄: 위쪽 곡면에 맺힌 반사 */
   body.material-glass .pill::before {
     content: ""; position: absolute; z-index: 0; pointer-events: none;
@@ -725,19 +746,359 @@
   body.glass-dark.material-glass .eyes {
     filter: drop-shadow(0 0 0.8px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 2px rgba(0, 0, 0, 0.5));
   }
-  /* 주황: 눈은 늘 먹. 유리는 호스트 유리가 없을 때도 주황으로 보이게 칠한다 */
-  body.color-orange { --bot-fill: var(--ro-orange); --bot-eye: var(--ink); }
-  body.color-orange.material-glass:not(.native-glass-liquid) .pill { --g-tint-top: rgba(243, 135, 78, 0.78); --g-tint-bot: rgba(243, 135, 78, 0.62); }
-  /* 시스템 유리 위 주황은 뒤가 비치게 얇게 깐다. 어두운 배경에서 갈색으로 가라앉지 않도록 위쪽에 밝은 빛을 더한다 */
-  body.color-orange.material-glass.native-glass-liquid .pill {
-    background:
-      radial-gradient(130% 95% at 28% -10%, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0) 55%),
-      linear-gradient(180deg, rgba(255, 164, 100, 0.26), rgba(255, 130, 64, 0.06)),
-      rgba(243, 135, 78, 0.36);
-    box-shadow: 0 0 0 0.6px rgba(255, 226, 205, 0.6);
+
+  /* 코스튬(2026-12-10): 머리·몸 층 안에 얹는 그림. 층과 함께 움직이고(숨쉬기·집기·떨어뜨리기), 클릭은 통과시킨다.
+     빨강·초록은 코스튬 안에서만 쓴다(사용자 결정). 눈과 층 비율은 건드리지 않는다. */
+  .cos { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .cos-item { display: none; }
+  .pet-wrap[data-costume="hat"] .cos-hat, .pet-wrap[data-costume="rudolph"] .cos-rudolph, .pet-wrap[data-costume="scarf"] .cos-scarf { display: inline; }
+  /* 윤곽선은 몸통 색을 따른다. 몸통이 바탕에 묻히는 곳에서는 뿔·모자 테두리도 같이 묻혀야, 몸 없이 뿔만 떠 보이지 않는다.
+     빨강·초록·흰 부분(챙·방울)만 코스튬의 색으로 남는다 */
+  .pet-wrap { --cos-out: var(--bot-fill); --cos-crm: #D9D9D9; --cos-red: #C8372D; --cos-grn: #2F7D4F; }
+  body.glass-dark .pet-wrap { --cos-crm: #FFFFFF; --cos-red: #E0584D; --cos-grn: #4BA672; }
+  .cos-red { fill: var(--cos-red); } .cos-grn { fill: var(--cos-grn); } .cos-crm { fill: var(--cos-crm); }
+  .cos-st { stroke: var(--cos-out); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+  .cos-ant { stroke: var(--cos-out); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+  .cos-stripe { stroke: var(--cos-grn); stroke-width: 5; stroke-linecap: round; fill: none; }
+  .pet-wrap.cos-putting .cos-item { animation: cosIn 0.18s cubic-bezier(.34, 1.56, .64, 1); }
+  @keyframes cosIn { from { transform: translateY(-10px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .pet-wrap.cos-putting .cos-item { animation: none; } }
+  /* 입기·벗기(2026-12-11 재설계): 코스튬만 움직이면 그림이 얹힌 것처럼 보인다. ro의 눈과 층이 같이 받아야 입은 것이 된다.
+     눈 ±3px, 층 ±2px 안. 층 이동은 .pill의 translate에 더하는 --cos-dx/--cos-dy(머리 --cos-h*, 몸 --cos-b*)로만 한다 */
+  @property --cos-hx { syntax: "<length>"; inherits: true; initial-value: 0px; }
+  @property --cos-hy { syntax: "<length>"; inherits: true; initial-value: 0px; }
+  @property --cos-bx { syntax: "<length>"; inherits: true; initial-value: 0px; }
+  @property --cos-bs { syntax: "<number>"; inherits: true; initial-value: 1; }
+  .pill-head { --cos-dx: var(--cos-hx); --cos-dy: var(--cos-hy); }
+  .pill-body { --cos-dx: var(--cos-bx); scale: 1 var(--cos-bs); }
+  /* 몸이 조여질 때만 아래를 기준으로 줄인다. 평소 기준점은 가운데여야 한다: RoMotion.apply()가 가운데 기준으로
+     위치를 보정하므로, 기준점을 늘 아래로 두면 흔들 때 몸 층이 머리와 1px 겹쳤다(test_layers_do_not_overlap_while_shaking) */
+  .pet-wrap[data-cos-in="scarf"] .pill-body { transform-origin: 50% 100%; }
+  /* 층의 translate에는 0.28s 전환이 걸려 있어 140ms짜리 눌림이 묻힌다. 코스튬 반응이 도는 동안만 translate 전환을 뺀다(나머지는 같은 값) */
+  .pet-wrap[data-cos-in] .pill, .pet-wrap[data-cos-out] .pill, .pet-wrap[data-cos-beat] .pill {
+    transition: width 0.34s cubic-bezier(.22, 1, .36, 1), transform 0.28s cubic-bezier(.22, 1, .36, 1),
+      margin-bottom 0.25s cubic-bezier(.22, 1, .36, 1), background-color 0.2s ease, box-shadow 0.2s ease;
   }
-  body.color-orange.material-glass.native-glass-liquid .pill::after { opacity: 0.85; }
-  body.color-orange.material-glass .eyes { filter: none; }
+  .pet-wrap.cos-putting .cos-hat { animation: cosInHat 0.18s cubic-bezier(.34, 1.56, .64, 1); }
+  @keyframes cosInHat { from { transform: translateY(-14px); opacity: 0; } }
+  .pet-wrap.cos-putting .cos-scarf { transform-box: fill-box; transform-origin: 0% 50%; animation: cosInScarf 0.22s cubic-bezier(.34, 1.56, .64, 1); }
+  @keyframes cosInScarf { from { transform: scaleX(.6); opacity: 0; } }
+  /* 모자: 머리가 2px 눌리고(40ms 뒤 140ms) 눈이 위를 올려다보고(2.5px, 400ms 머묾) 방울이 2번 감쇠한다. 520ms */
+  .pet-wrap[data-cos-in="hat"] .ro-bot { animation: cosHeadPress .14s 40ms both; }
+  @keyframes cosHeadPress { 50% { --cos-hy: 2px; } }
+  .pet-wrap[data-cos-in="hat"] .eyes { animation: cosEyeUp .56s both; }
+  @keyframes cosEyeUp { 0%, 100% { translate: 0 0; } 11%, 71% { translate: 0 -2.5px; } }
+  .pet-wrap[data-costume="hat"][data-cos-in="hat"] .cp-pom { animation: cosPomBreath 4.4s linear 210ms infinite, cosPomSettle .48s both; animation-composition: replace, add; }
+  @keyframes cosPomSettle { 0% { transform: rotate(-12deg); } 40% { transform: rotate(5deg); } 75% { transform: rotate(-2deg); } 100% { transform: rotate(0deg); } }
+  /* 목도리: 옆으로 감기고(220ms) 몸이 3% 조여지고(120ms) 꼬리가 80ms 늦게 따라오고 260ms에 한 번 깜빡인다. 520ms */
+  .pet-wrap[data-cos-in="scarf"] .ro-bot { animation: cosBodySnug .12s both; }
+  @keyframes cosBodySnug { 50% { --cos-bs: .97; } }
+  .pet-wrap[data-cos-in="scarf"] .eyes { animation: cosEyeBlink .52s both; }
+  @keyframes cosEyeBlink { 0%, 50%, 73%, 100% { scale: 1 1; } 61% { scale: 1 .2; } }
+  .pet-wrap[data-costume="scarf"][data-cos-in="scarf"] .cp-tail { animation: cosTailBreath 4.4s linear 170ms infinite, cosTailSettle .4s 80ms both; animation-composition: replace, add; }
+  @keyframes cosTailSettle { 0% { transform: rotate(10deg); } 45% { transform: rotate(-3deg); } 100% { transform: rotate(0deg); } }
+  /* 루돌프: 뿔이 ∓12°에서 자리 잡고(오른쪽 60ms 늦게, 420ms) 코 링이 한 번 퍼지고 눈이 코 쪽을 300ms 본다. 600ms */
+  .pet-wrap[data-cos-in="rudolph"] .eyes { animation: cosEyeNose .6s both; }
+  @keyframes cosEyeNose { 0%, 100% { translate: 0 0; } 13%, 63% { translate: 2px 0; } }
+  .pet-wrap[data-costume="rudolph"][data-cos-in="rudolph"] .cp-antl { animation: cosAntLBreath 4.4s linear 130ms infinite, cosAntLSettle .42s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="rudolph"][data-cos-in="rudolph"] .cp-antr { animation: cosAntRBreath 4.4s linear 130ms infinite, cosAntRSettle .42s 60ms both; animation-composition: replace, add; }
+  @keyframes cosAntLSettle { 0% { transform: rotate(-12deg); } 50% { transform: rotate(3deg); } 100% { transform: rotate(0deg); } }
+  @keyframes cosAntRSettle { 0% { transform: rotate(12deg); } 50% { transform: rotate(-3deg); } 100% { transform: rotate(0deg); } }
+  .pet-wrap[data-cos-in="rudolph"] .cp-halo { animation: cosNoseRing .6s both; }
+  /* 코 링: 코(r 9)에서 r 38까지 퍼지며 사라진다. 사람이 만든 순간(입힐 때·클릭·쓰다듬기)에만. 색은 --cos-red 하나 */
+  #cosHalo stop { stop-color: var(--cos-red); }
+  .cp-halo { opacity: 0; }
+  .pet-wrap[data-cos-ring="big"] .cp-halo { animation: cosNoseRing .6s both; }
+  .pet-wrap[data-cos-ring="small"] .cp-halo { animation: cosNoseRingSmall .5s both; }
+  @keyframes cosNoseRing { from { transform: scale(.24); opacity: .6; } to { transform: scale(1); opacity: 0; } }
+  @keyframes cosNoseRingSmall { from { transform: scale(.24); opacity: .4; } to { transform: scale(.53); opacity: 0; } }
+  .pet-wrap[data-costume="rudolph"][data-cos-ring="big"] .eyes { animation: cosEyeNoseSmall .6s both; }
+  @keyframes cosEyeNoseSmall { 0%, 100% { translate: 0 0; } 15%, 60% { translate: 1px 0; } }
+  /* 가끔 행동은 코 안에서만: 빛이 9px 밖으로 번지지 않는다 */
+  .pet-wrap[data-costume="rudolph"][data-cos-beat="a"] .cp-nose { animation: cosCoreWarm 4s both; }
+  @keyframes cosCoreWarm { 0%, 100% { opacity: 1; } 50% { opacity: .85; } }
+  .pet-wrap.action-drowsy[data-costume="rudolph"] .cp-nose { opacity: .7; transition-duration: 1.1s; }
+  /* 쓰다듬기·클릭에서 ro도 같이 받는다 */
+  .pet-wrap[data-costume="hat"][data-cos-beat="hover"] .eyes { animation: cosEyeSquint .3s both; }
+  @keyframes cosEyeSquint { 0%, 100% { scale: 1 1; } 50% { scale: 1 .8; } }
+  .pet-wrap[data-costume="hat"][data-cos-beat="poke"] .ro-bot { animation: cosHeadTap .06s both; }
+  @keyframes cosHeadTap { 50% { --cos-hy: 1px; } }
+  .pet-wrap[data-costume="scarf"][data-cos-beat="hover"] .ro-bot { animation: cosBodyLean .3s both; }
+  @keyframes cosBodyLean { 50% { --cos-bx: 1px; } }
+  /* 목도리를 하고 졸면 머리가 2px 내려와 목도리에 파묻힌다 */
+  .ro-bot { transition: --cos-hy 1.1s cubic-bezier(.37,0,.63,1); }
+  .pet-wrap.action-drowsy[data-costume="scarf"] .ro-bot { --cos-hy: 2px; }
+  /* 벗기: 입기(520ms)보다 짧은 200ms. 아쉬워하는 눈·처짐은 없다 */
+  .pet-wrap[data-cos-out="hat"] .cos-hat { animation: cosOutHat .2s both; }
+  @keyframes cosOutHat { to { transform: translateY(-12px); opacity: 0; } }
+  .pet-wrap[data-cos-out="hat"] .ro-bot { animation: cosHeadLift .16s both; }
+  @keyframes cosHeadLift { 50% { --cos-hy: -1.5px; } }
+  .pet-wrap[data-costume="scarf"][data-cos-out="scarf"] .cp-tail { animation: cosFade .12s both; }
+  .pet-wrap[data-cos-out="scarf"] .cos-scarf { transform-box: fill-box; transform-origin: 0% 50%; animation: cosOutScarf .2s both; }
+  @keyframes cosOutScarf { to { transform: scaleX(.6); opacity: 0; } }
+  .pet-wrap[data-cos-out="rudolph"] .cp-nose { animation: cosFade .1s both; }
+  .pet-wrap[data-costume="rudolph"][data-cos-out="rudolph"] .cp-antl { animation: cosAntLOut .2s both; }
+  .pet-wrap[data-costume="rudolph"][data-cos-out="rudolph"] .cp-antr { animation: cosAntROut .2s both; }
+  .pet-wrap[data-cos-out="rudolph"] .cos-rudolph { animation: cosFade .2s both; }
+  @keyframes cosFade { to { opacity: 0; } }
+  @keyframes cosAntLOut { to { transform: rotate(-10deg); opacity: 0; } }
+  @keyframes cosAntROut { to { transform: rotate(10deg); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .pet-wrap.cos-putting .cos-item, .pet-wrap[data-cos-in] .ro-bot, .pet-wrap[data-cos-in] .eyes, .pet-wrap[data-cos-out] .ro-bot,
+    .pet-wrap[data-cos-out] .cos-item, .pet-wrap[data-cos-ring] .cp-halo, .pet-wrap[data-cos-beat] .ro-bot, .pet-wrap[data-cos-beat] .eyes { animation: none; }
+    .ro-bot { transition: none; }
+  }
+  /* 코스튬 모션(모션 랩 이식, 2026-12-11): 숨쉬기 + 가끔 나오는 행동 2개. 동작 줄이기면 전부 끈다 */
+  .cp { transform-box: fill-box; }
+  .cp-hatall { transform-origin: 44.8% 81.9%; }
+  .cp-pom { transform-origin: 0% 65%; }
+  .cp-antl { transform-origin: 100% 105.9%; }
+  .cp-antr { transform-origin: 0% 105.5%; }
+  .cp-holly { transform-origin: 50% 80%; }
+  .cp-berry { transform-origin: 50% 50%; }
+  .cp-band { transform-origin: 50% 50%; }
+  .cp-tail { transform-origin: 50% 12%; }
+  .cp-knot { transform-origin: 50% 50%; }
+  .cp-halo { transform-origin: 50% 50%; }
+  .cp-nose { transform-origin: 50% 50%; transition: opacity .3s ease-out; }
+  .pet-wrap[data-costume="hat"] .cp-hatall { animation: cosHatBreath 4.4s linear 150ms infinite; }
+  .pet-wrap[data-costume="hat"] .cp-pom { animation: cosPomBreath 4.4s linear 210ms infinite; }
+  .pet-wrap[data-costume="scarf"] .cp-band { animation: cosBandBreath 4.4s linear 60ms infinite; }
+  .pet-wrap[data-costume="scarf"] .cp-tail { animation: cosTailBreath 4.4s linear 170ms infinite; }
+  .pet-wrap[data-costume="rudolph"] .cp-antl { animation: cosAntLBreath 4.4s linear 130ms infinite; }
+  .pet-wrap[data-costume="rudolph"] .cp-antr { animation: cosAntRBreath 4.4s linear 130ms infinite; }
+  .pet-wrap[data-costume="rudolph"] .cp-berry { animation: cosBerryBreath 4.4s linear 190ms infinite; }
+  .pet-wrap[data-costume="hat"][data-cos-beat="a"] .cp-pom { animation: cosPomBreath 4.4s linear 210ms infinite, cosPomDroop 2.6s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="hat"][data-cos-beat="a"] .cp-hatall { animation: cosHatBreath 4.4s linear 150ms infinite, cosHatDroop 2.6s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="scarf"][data-cos-beat="b"] .cp-tail { animation: cosTailBreath 4.4s linear 170ms infinite, cosTailGust 1.4s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="scarf"][data-cos-beat="b"] .cp-band { animation: cosBandBreath 4.4s linear 60ms infinite, cosBandTuck 1.4s both; animation-composition: replace, add; }
+  @keyframes cosHatBreath {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    50% { transform: rotate(1.4deg); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosPomBreath {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    50% { transform: rotate(-3.2deg); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosBandBreath {
+    0% { transform: scaleY(1); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    50% { transform: scaleY(1.1); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    100% { transform: scaleY(1); }
+  }
+  @keyframes cosTailBreath {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    50% { transform: rotate(2deg); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosAntLBreath {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    50% { transform: rotate(-1.6deg); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosAntRBreath {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    50% { transform: rotate(1.6deg); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosBerryBreath {
+    0% { transform: translateY(0px); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    50% { transform: translateY(.8px); animation-timing-function: cubic-bezier(.37,0,.63,1); }
+    100% { transform: translateY(0px); }
+  }
+  @keyframes cosPomDroop {
+    0% { transform: translate(0px,0px) rotate(0deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    34% { transform: translate(-2px,3px) rotate(-6deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    60% { transform: translate(-2px,3px) rotate(-6deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    76% { transform: translate(0px,0px) rotate(2deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: translate(0px,0px) rotate(0deg); }
+  }
+  @keyframes cosHatDroop {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    34% { transform: rotate(3deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    60% { transform: rotate(3deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    80% { transform: rotate(-1deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosTailGust {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    14% { transform: rotate(-8deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    34% { transform: rotate(5deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    54% { transform: rotate(-2deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    72% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosBandTuck {
+    0% { transform: scaleY(1); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    10% { transform: scaleY(1.14); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    88% { transform: scaleY(1.14); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: scaleY(1); }
+  }
+  /* 끌릴 때 따라 흔들림(--cos-sw, 도) · 졸릴 때 처진 자세(--cos-pose 0→1). 둘 다 rotate/translate/scale 속성이라 숨쉬기(transform)와 겹치지 않는다 */
+  @property --cos-pose { syntax: "<number>"; inherits: true; initial-value: 0; }
+  .cos { transition: --cos-pose 1.1s cubic-bezier(.37,0,.63,1); }
+  .pet-wrap.action-drowsy .cos { --cos-pose: 1; }
+  .cp-pom { rotate: calc(var(--cos-sw, 0) * 1.6deg + var(--cos-pose) * -18deg); translate: calc(var(--cos-pose) * -4px) calc(var(--cos-pose) * 10px); }
+  .cp-hatall { rotate: calc(var(--cos-sw, 0) * .6deg + var(--cos-pose) * 14deg); }
+  .cp-tail { rotate: calc(var(--cos-sw, 0) * 1.4deg + var(--cos-pose) * 4deg); }
+  .cp-band { scale: 1 calc(1 + var(--cos-pose) * .12); }
+  .cp-antl { rotate: calc(var(--cos-sw, 0) * .8deg + var(--cos-pose) * -7deg); }
+  .cp-antr { rotate: calc(var(--cos-sw, 0) * .8deg + var(--cos-pose) * 7deg); }
+  .cp-holly { rotate: calc(var(--cos-sw, 0) * .8deg + var(--cos-pose) * 8deg); }
+  .cp-berry { translate: 0 calc(var(--cos-pose) * 2px); }
+  .pet-wrap[data-costume="hat"][data-cos-beat="hover"] .cp-pom { animation: cosPomBreath 4.4s linear 210ms infinite, cosPomNudge .7s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="hat"][data-cos-beat="hover"] .cp-hatall { animation: cosHatBreath 4.4s linear 150ms infinite, cosHatLift .6s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="scarf"][data-cos-beat="hover"] .cp-tail { animation: cosTailBreath 4.4s linear 170ms infinite, cosTailSway .8s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="rudolph"][data-cos-beat="hover"] .cp-antl { animation: cosAntLBreath 4.4s linear 130ms infinite, cosAntLPerk .7s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="rudolph"][data-cos-beat="hover"] .cp-antr { animation: cosAntRBreath 4.4s linear 130ms infinite, cosAntRPerk .7s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="rudolph"][data-cos-beat="hover"] .cp-berry { animation: cosBerryBreath 4.4s linear 190ms infinite, cosBerryBounce .7s 80ms both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="hat"][data-cos-beat="poke"] .cp-pom { animation: cosPomBreath 4.4s linear 210ms infinite, cosPomPoke .9s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="hat"][data-cos-beat="poke"] .cp-hatall { animation: cosHatBreath 4.4s linear 150ms infinite, cosHatPoke .9s 50ms both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="scarf"][data-cos-beat="poke"] .cp-tail { animation: cosTailBreath 4.4s linear 170ms infinite, cosTailFlick 1.1s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="scarf"][data-cos-beat="poke"] .cp-knot { animation: cosKnotPoke 1.1s 40ms both; }
+  .pet-wrap[data-costume="rudolph"][data-cos-beat="poke"] .cp-antl { animation: cosAntLBreath 4.4s linear 130ms infinite, cosAntLPerk .7s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="rudolph"][data-cos-beat="poke"] .cp-antr { animation: cosAntRBreath 4.4s linear 130ms infinite, cosAntRPerk .7s both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="rudolph"][data-cos-beat="poke"] .cp-berry { animation: cosBerryBreath 4.4s linear 190ms infinite, cosBerryBounce .7s 60ms both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="hat"][data-cos-beat="wake"] .cp-hatall { animation: cosHatBreath 4.4s linear 150ms infinite, cosHatWake .9s 120ms both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="hat"][data-cos-beat="wake"] .cp-pom { animation: cosPomBreath 4.4s linear 210ms infinite, cosPomWake .9s 120ms both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="scarf"][data-cos-beat="wake"] .cp-tail { animation: cosTailBreath 4.4s linear 170ms infinite, cosTailWake .9s 100ms both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="rudolph"][data-cos-beat="wake"] .cp-antl { animation: cosAntLBreath 4.4s linear 130ms infinite, cosAntLWake .9s 100ms both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="rudolph"][data-cos-beat="wake"] .cp-antr { animation: cosAntRBreath 4.4s linear 130ms infinite, cosAntRWake .9s 100ms both; animation-composition: replace, add; }
+  .pet-wrap[data-costume="hat"].action-walk .cp-hatall { animation: cosHatBreath 4.4s linear 150ms infinite, cosStepHat var(--walk-step, .39s) calc(var(--walk-step, .39s) * 0) ease-in-out infinite; }
+  .pet-wrap[data-costume="hat"].action-walk .cp-pom { animation: cosPomBreath 4.4s linear 210ms infinite, cosStepPom var(--walk-step, .39s) calc(var(--walk-step, .39s) * 0.25) ease-in-out infinite; }
+  .pet-wrap[data-costume="scarf"].action-walk .cp-tail { animation: cosTailBreath 4.4s linear 170ms infinite, cosStepTail var(--walk-step, .39s) calc(var(--walk-step, .39s) * 0.3) ease-in-out infinite; }
+  .pet-wrap[data-costume="rudolph"].action-walk .cp-antl { animation: cosAntLBreath 4.4s linear 130ms infinite, cosStepAntL var(--walk-step, .39s) calc(var(--walk-step, .39s) * 0.1) ease-in-out infinite; }
+  .pet-wrap[data-costume="rudolph"].action-walk .cp-antr { animation: cosAntRBreath 4.4s linear 130ms infinite, cosStepAntR var(--walk-step, .39s) calc(var(--walk-step, .39s) * 0.1) ease-in-out infinite; }
+  .pet-wrap[data-costume="rudolph"].action-walk .cp-holly { animation: cosStepHolly var(--walk-step, .39s) calc(var(--walk-step, .39s) * 0.2) ease-in-out infinite; }
+  @keyframes cosPomNudge {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    30% { transform: rotate(-16deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    65% { transform: rotate(8deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosHatLift {
+    0% { transform: translateY(0px) rotate(0deg); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    35% { transform: translateY(-2px) rotate(-3deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: translateY(0px) rotate(0deg); }
+  }
+  @keyframes cosTailSway {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    30% { transform: rotate(12deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    62% { transform: rotate(-7deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosAntLPerk {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    30% { transform: rotate(-6deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    70% { transform: rotate(2deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosAntRPerk {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    30% { transform: rotate(6deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    70% { transform: rotate(-2deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosBerryBounce {
+    0% { transform: translateY(0px); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    25% { transform: translateY(-3px); animation-timing-function: cubic-bezier(.5,0,.9,.5); }
+    55% { transform: translateY(1px); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: translateY(0px); }
+  }
+  @keyframes cosPomPoke {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    14% { transform: rotate(14deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    36% { transform: rotate(-9deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    58% { transform: rotate(5deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    80% { transform: rotate(-2deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosHatPoke {
+    0% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    10% { transform: rotate(-7deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    28% { transform: rotate(4deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    50% { transform: rotate(-2deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosTailFlick {
+    0% { transform: rotate(0deg) translate(0px,0px) scaleY(1); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    12% { transform: rotate(-38deg) translate(-3px,3px) scaleY(1.1); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    30% { transform: rotate(20deg) translate(-2px,2px) scaleY(1.06); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    46% { transform: rotate(-12deg) translate(-1px,1px) scaleY(1.03); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    62% { transform: rotate(6deg) translate(0px,0px) scaleY(1.01); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    80% { transform: rotate(-2deg) translate(0px,0px) scaleY(1); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg) translate(0px,0px) scaleY(1); }
+  }
+  @keyframes cosKnotPoke {
+    0% { transform: scale(1,1) translate(0px,0px); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    14% { transform: scale(1.25,.82) translate(-2px,3px); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    62% { transform: scale(1.12,.9) translate(-1px,2px); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    76% { transform: scale(.93,1.08) translate(0px,0px); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    90% { transform: scale(1.02,.99) translate(0px,0px); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: scale(1,1) translate(0px,0px); }
+  }
+  @keyframes cosHatWake {
+    0% { transform: rotate(14deg); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    25% { transform: rotate(-10deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    50% { transform: rotate(4deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosPomWake {
+    0% { transform: translate(-4px,10px) rotate(-18deg); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    25% { transform: translate(4px,-10px) rotate(48deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    55% { transform: translate(0px,2px) rotate(-20deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: translate(0px,0px) rotate(0deg); }
+  }
+  @keyframes cosTailWake {
+    0% { transform: rotate(4deg); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    30% { transform: rotate(-14deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    60% { transform: rotate(6deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosAntLWake {
+    0% { transform: rotate(-7deg); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    30% { transform: rotate(5deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    60% { transform: rotate(-2deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosAntRWake {
+    0% { transform: rotate(7deg); animation-timing-function: cubic-bezier(.22,1,.36,1); }
+    30% { transform: rotate(-5deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    60% { transform: rotate(2deg); animation-timing-function: cubic-bezier(.45,0,.55,1); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes cosStepPom {
+    0% { rotate: 0deg; }
+    50% { rotate: -9deg; }
+    100% { rotate: 0deg; }
+  }
+  @keyframes cosStepTail {
+    0% { rotate: 0deg; }
+    50% { rotate: 7deg; }
+    100% { rotate: 0deg; }
+  }
+  @keyframes cosStepHat {
+    0% { rotate: 0deg; }
+    50% { rotate: 2.5deg; }
+    100% { rotate: 0deg; }
+  }
+  @keyframes cosStepAntL {
+    0% { rotate: 0deg; }
+    50% { rotate: -3deg; }
+    100% { rotate: 0deg; }
+  }
+  @keyframes cosStepAntR {
+    0% { rotate: 0deg; }
+    50% { rotate: 3deg; }
+    100% { rotate: 0deg; }
+  }
+  @keyframes cosStepHolly {
+    0% { rotate: 0deg; }
+    50% { rotate: 4deg; }
+    100% { rotate: 0deg; }
+  }
+  @media (prefers-reduced-motion: reduce) { .cp { animation: none !important; } }
 
   /* 눈 둘 */
   .eyes {
@@ -750,6 +1111,9 @@
     gap: calc(2 * var(--u));
     transition: transform 0.14s ease, top 0.18s ease, left 0.18s ease, gap 0.18s ease;
   }
+  /* 시선이 포인터를 따라가는 동안(초당 수십 번 쓰기)에는 transform 전환을 끈다.
+     끊긴 전환이 매번 새로 생기며 WebKit 메모리가 시간당 수백 MB씩 쌓였다(감사 AUD-09). */
+  .pet-wrap[data-gaze="active"] .eyes { transition: top 0.18s ease, left 0.18s ease, gap 0.18s ease; }
   .eye {
     background: var(--bot-eye);
     border-radius: 999px;
@@ -1104,26 +1468,29 @@
     animation: thinkEyes 1.4s infinite ease-in-out;
   }
 
+  /* 음악 춤(2026-12-17, docs/MUSIC-MOTION-DESIGN.md): 500ms에 6포즈를 부드럽게 잇는다. 머리는 타원, 몸은 절반으로 한 포즈 늦게, 바닥은 고정.
+     머리는 위로만 움직이고 몸도 위로만 따라가 층이 겹치지 않는다 */
   .pet-wrap[data-music="on"]:not([data-motion]):not([data-secure="on"]):not([data-typing="on"]):not(.action-drowsy):not(.action-pet) .pill-head {
-    animation: musicSwayHead 1.2s infinite ease-in-out;
+    animation: musicSwayHead 0.5s infinite ease-in-out;
   }
   .pet-wrap[data-music="on"]:not([data-motion]):not([data-secure="on"]):not([data-typing="on"]):not(.action-drowsy):not(.action-pet) .pill-body {
-    animation: musicSwayBody 1.2s 0.12s infinite ease-in-out;
-  }
-  .pet-wrap[data-music="on"]:not([data-motion]):not([data-secure="on"]):not([data-typing="on"]):not(.action-drowsy):not(.action-pet) .pill-base {
-    animation: musicSwayBase 1.2s 0.24s infinite ease-in-out;
+    animation: musicSwayBody 0.5s infinite ease-in-out;
   }
   @keyframes musicSwayHead {
-    0%, 100% { transform: translateX(calc(-1.8px * var(--pet-scale, 1))) rotate(-1.8deg); }
-    50%      { transform: translateX(calc(1.8px * var(--pet-scale, 1))) rotate(1.8deg) translateY(calc(-1.5px * var(--pet-scale, 1))); }
+    0%, 100% { transform: translate(calc(-1.53 * var(--u)), calc(-1.96 * var(--u))); }
+    17.5%    { transform: translate(calc(-3 * var(--u)), calc(-0.64 * var(--u))); }
+    32.5%    { transform: translate(calc(-0.48 * var(--u)), 0px); }
+    50%      { transform: translate(calc(1.32 * var(--u)), calc(-0.12 * var(--u))); }
+    67.5%    { transform: translate(calc(3 * var(--u)), calc(-1.12 * var(--u))); }
+    82.5%    { transform: translate(calc(-0.24 * var(--u)), calc(-1.32 * var(--u))); }
   }
   @keyframes musicSwayBody {
-    0%, 100% { transform: translateX(calc(-1.2px * var(--pet-scale, 1))) rotate(-1.0deg); }
-    50%      { transform: translateX(calc(1.2px * var(--pet-scale, 1))) rotate(1.0deg); }
-  }
-  @keyframes musicSwayBase {
-    0%, 100% { transform: translateX(calc(-0.6px * var(--pet-scale, 1))); }
-    50%      { transform: translateX(calc(0.6px * var(--pet-scale, 1))); }
+    0%, 100% { transform: translate(calc(-0.12 * var(--u)), calc(-0.66 * var(--u))); }
+    17.5%    { transform: translate(calc(-0.77 * var(--u)), calc(-0.98 * var(--u))); }
+    32.5%    { transform: translate(calc(-1.5 * var(--u)), calc(-0.32 * var(--u))); }
+    50%      { transform: translate(calc(-0.24 * var(--u)), 0px); }
+    67.5%    { transform: translate(calc(0.66 * var(--u)), calc(-0.06 * var(--u))); }
+    82.5%    { transform: translate(calc(1.5 * var(--u)), calc(-0.56 * var(--u))); }
   }
 
   .pet-wrap[data-scoot] .ro-bot {
@@ -1306,66 +1673,6 @@
   .conn-note { font-size: 12px; color: var(--muted); }
   .conn-badge { display: inline-block; min-width: 15px; padding: 0 4px; margin-left: 4px; border-radius: 999px; background: var(--accent-text); color: var(--panel-bg); font-size: 12px; font-weight: 800; line-height: 15px; text-align: center; }
   .conn-pending { padding: 8px 11px 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* In-app Pro checkout & license screen (tokens strictly from DESIGN-SYSTEM.md) */
-  .pro-plan-card {
-    background: var(--panel-soft); border: 1px solid var(--panel-border);
-    border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
-  }
-  .pro-plan-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .pro-status-pill {
-    font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
-    background: var(--panel-bg); color: var(--muted); border: 1px solid var(--panel-border);
-  }
-  .pro-status-pill.active { background: var(--panel-fg); color: var(--panel-bg); border-color: var(--panel-fg); }
-  .pro-cta-btn { background: var(--panel-fg); color: var(--panel-bg); border-color: var(--panel-fg); font-weight: 700; }
-  .pro-cta-btn:hover { opacity: 0.9; }
-  .pro-modal-box { max-height: 100%; display: flex; flex-direction: column; }
-  .pro-modal-title { flex: 1; font-size: 15px; }
-  .pro-modal-body { padding: 12px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; max-height: 360px; }
-  .pro-modal-tabs { width: 100%; }
-  .pro-view { display: flex; flex-direction: column; gap: 10px; }
-  .pro-perks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--panel-fg); }
-  .pro-perks li::before { content: "✓"; font-weight: 800; margin-right: 6px; color: var(--panel-fg); }
-  .pro-plans { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .pro-plan-opt {
-    text-align: left; padding: 10px; border-radius: 12px; cursor: pointer;
-    background: var(--panel-bg); color: var(--panel-fg); border: 1px solid var(--panel-border);
-    display: flex; flex-direction: column; gap: 4px; font: inherit; min-height: 78px;
-  }
-  .pro-plan-opt.selected { border: 2px solid var(--selected); background: var(--panel-soft); padding: 9px; }
-  .pro-plan-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-  .pro-plan-name { font-size: 13px; font-weight: 800; }
-  .pro-plan-badge {
-    font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 999px;
-    background: var(--panel-fg); color: var(--panel-bg);
-  }
-  .pro-plan-price { font-size: 15px; font-weight: 800; }
-  .pro-plan-unit { font-size: 12px; font-weight: 500; color: var(--muted); }
-  .pro-plan-meta { font-size: 12px; color: var(--muted); }
-  .pro-primary-btn {
-    width: 100%; min-height: 32px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--panel-fg);
-    background: var(--panel-fg); color: var(--panel-bg); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
-  }
-  .pro-primary-btn:hover { opacity: 0.9; }
-  .pro-primary-btn[disabled] { opacity: 0.5; cursor: default; }
-  .pro-notice {
-    padding: 8px 10px; border-radius: 6px; background: var(--panel-soft);
-    border: 1px solid var(--panel-border); font-size: 12px; color: var(--panel-fg); line-height: 1.4;
-  }
-  .pro-inline-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-  .pro-trust { font-size: 12px; color: var(--muted); text-align: center; }
-  .pro-status-box {
-    padding: 8px 10px; border-radius: 6px; background: var(--panel-soft);
-    border: 1px solid var(--panel-border); font-size: 13px; font-weight: 600;
-  }
-  .pro-feedback { font-size: 12px; color: var(--muted); min-height: 16px; }
-  .pro-feedback.err { color: var(--accent-text); font-weight: 600; }
-  .pro-restart-bar {
-    padding: 10px; border-radius: 12px; background: var(--panel-soft);
-    border: 1px solid var(--panel-border); display: flex; flex-direction: column; gap: 8px;
-  }
-  .pro-restart-text { font-size: 12px; color: var(--panel-fg); }
-  .pro-auto-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; border-top: 1px solid var(--divider); }
   .pal-foot { display: flex; gap: 12px; padding: 6px 11px; border-top: 1px solid var(--divider); font-size: 12px; color: var(--muted); }
   kbd { font: inherit; font-weight: 800; background: var(--panel-soft); border-radius: 6px; padding: 0 4px; }
   .streak { position: absolute; height: 2.5px; width: 12px; border-radius: 2px; background: var(--muted); opacity: 0; pointer-events: none; }
@@ -1410,16 +1717,6 @@
       transition: none !important;
     }
   }
-  /* 에디션: mini(V1)은 펫·재질·색·표정·모션만 보여 준다. 파일 기능 화면은 만들어 두되 숨긴다 */
-  .mini-only { display: none; }
-  /* design은 설정 한 장뿐이다: 내용만큼만 열고, 창보다 길면 스크롤하며 아래가 흐려진다. 아래 여백은 탭 12 + 패널 4 = 16 */
-  body.edition-mini .bubble { height: auto; min-height: 0; max-height: calc(100vh - 57px - 102px * var(--pet-scale, 1)); padding-bottom: 4px; }
-  body.edition-mini .mini-only { display: flex; }
-  body.edition-mini details.mini-only { display: block; }
-  body.edition-mini .pro-only,
-  body.edition-mini .nav-tabs,
-  body.edition-mini #paneTimeline,
-  body.edition-mini #paneOrganize { display: none !important; }
   .preview-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
   .preview-chips .opt-btn { height: var(--control-sm); padding: 0 8px; min-width: 0; font-weight: 400; }
   .setting-details {
@@ -1449,10 +1746,6 @@
     padding: 4px 0 12px;
     border-top: 1px solid var(--divider);
   }
-
-  /* ro pro 확인 카드: 항목 줄과 체크박스(시스템 파랑 대신 잉크/분필) */
-  .stage-row { display: flex; gap: 6px; align-items: flex-start; cursor: pointer; }
-  .stage-row input[type="checkbox"] { width: 13px; height: 13px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--panel-fg); }
 
   /* =========================================================
      UX v3 단일 호흡 창 · 맥락 지도 · 1클릭 정리 · 2초 미세 경계
@@ -1741,11 +2034,15 @@
   /* 펫 상자의 투명한 여백이 창의 닫기·버튼 위를 덮어 클릭을 막지 않게, 몸통만 클릭을 받는다 */
   /* 캡션은 흐름 밖에 둬서, 창을 붙여도 펫 상자의 투명한 여백이 창의 버튼 위를 덮지 않는다 */
   .pet-wrap { z-index: 3; }
-  /* 캡션을 흐름 밖으로 뺀 만큼(약 28px) 아래 여백을 되살린다. 없으면 펫이 아래로 내려앉아 흔들 때 맨 아래 층이 잘린다 */
-  .stage { padding-bottom: calc(14px + 28px * var(--pet-scale, 1)); }
-  /* 유리 창은 가장자리가 스스로 보이므로 그림자를 없앤다 */
-  body.native-panel-glass .bubble { box-shadow: none; }
-  .pet-wrap .pet-label { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); white-space: nowrap; margin-top: 4px; }
+  /* 캡션을 흐름 밖으로 뺀 만큼(약 28px) 아래 여백을 되살린다. 없으면 펫이 아래로 내려앉아 흔들 때 맨 아래 층이 잘린다.
+     위쪽은 머리 위 코스튬(산타 모자·루돌프 뿔)이 깨어남·놀람·성공 동작에서 10px쯤 더 올라가도 창(176×168) 안에 남게 둔다.
+     그래서 예전 14px을 0으로 줄여 ro를 창 안에서 14px 내렸다(2026-12-11, 아래 여유는 크기마다 27px 이상 남는다) */
+  .stage { padding-bottom: calc(28px * var(--pet-scale, 1)); }
+  /* 상태창은 그림자 없이 둔다(2026-12-15 사용자 결정). 시스템 유리의 그림자는 호스트의 panelGlassClip이 자른다 */
+  body .bubble, body.native-panel-glass .bubble { box-shadow: none; }
+  /* 가운데 맞춤은 translate로 둔다: 보이기 규칙(.drop-ready)이 transform을 덮어써도 풀리지 않는다.
+     --cap-dx는 fitCaption()이 창(176×168) 가장자리 안으로 밀어 넣는 양이다 */
+  .pet-wrap .pet-label { position: absolute; left: 50%; top: 100%; translate: calc(-50% + var(--cap-dx, 0px)) 0; white-space: nowrap; margin-top: 4px; }
   /* 네이티브 유리가 창 뒤를 흐리게 깔리면, 웹 면은 거의 투명하게 두고 유리가 보이게 한다 */
   body.native-panel-glass .bubble { background: rgba(255, 255, 255, 0.06); -webkit-backdrop-filter: none; backdrop-filter: none; border-color: rgba(255, 255, 255, 0.45); }
   body.native-panel-glass.theme-chalk .bubble { background: rgba(0, 0, 0, 0.10); border-color: rgba(255, 255, 255, 0.18); }
@@ -1755,19 +2052,135 @@
   }
   .ask-form, .bubble-top, .tab-pane, .v3-section { background: transparent; }
   .ask-input { height: 46px; border-radius: 999px; padding: 0 18px; }
-  /* ===== 상태창은 한 화면(색·재질·크기): 내용 높이만큼만 열고, 아래를 흐리게 자르지 않는다 ===== */
-  body .bubble, body.edition-mini .bubble { width: 344px; height: auto; min-height: 0; max-height: none; padding: 18px; gap: 12px; }
+  /* ===== 상태창은 한 화면(색·재질·크기·걷기): 내용 높이만큼만 열고, 아래를 흐리게 자르지 않는다.
+     간격은 4·8·16·24px만 쓴다: 창 안쪽 여백 24, 머리줄 아래 16, 줄 사이 24, 이름과 컨트롤 사이 8 ===== */
+  body .bubble { width: 344px; height: auto; min-height: 0; max-height: none; padding: 24px; gap: 16px; }
   .bubble > .tab-pane.active { flex: 0 0 auto; margin: 0; padding: 0; overflow: visible; -webkit-mask-image: none; mask-image: none; }
-  .bubble-top { height: 24px; padding: 0; }
+  .bubble-top { height: 28px; padding: 0; }   /* 머리줄 아이콘 버튼(28px)이 줄 밖으로 넘치지 않게 */
   .brand-tag { font-size: 15px; font-weight: 800; }
-  .settings-stream { gap: 14px; }
-  .settings-stream .setting-block { gap: 6px; }
-  .settings-stream .setting-inline { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
-  .settings-stream .setting-inline .segmented { width: 132px; flex: none; }
+  .settings-stream { gap: 24px; }
+  .settings-stream .setting-block { gap: 8px; }
   .settings-stream .block-title { color: var(--panel-fg); padding: 0; }
   .bubble .close-x-btn { color: var(--panel-fg); }
-  .settings-stream .segmented { height: auto; gap: 4px; padding: 3px; border-radius: 999px; background: rgba(0, 0, 0, 0.09); }
+  .settings-stream .segmented { height: auto; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(0, 0, 0, 0.09); }
   body.theme-chalk .settings-stream .segmented { background: rgba(255, 255, 255, 0.12); }
   .settings-stream .segmented .opt-btn { height: 34px; font-size: 13px; color: var(--panel-fg); background: transparent; }
   .settings-stream .segmented .opt-btn:hover { background: rgba(127, 127, 127, 0.16); color: var(--panel-fg); }
-  .settings-stream .segmented .opt-btn.active, .settings-stream .segmented .opt-btn.active:hover { background: var(--selected); color: var(--panel-bg); }
+  /* 선택 표시는 떠 있는 흰 면(다크는 줄보다 밝은 회색 #636366)이다. 검은 면은 '누를 것' 한 가지 뜻으로만 남기고,
+     네 줄의 선택이 화면에서 가장 무거운 덩어리가 되지 않게 한다(사용자 결정 2026-12-14, 먹 덩어리 1개 규칙) */
+  .settings-stream .segmented .opt-btn.active, .settings-stream .segmented .opt-btn.active:hover {
+    background: #FFFFFF; color: #000000; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08); }
+  body.theme-chalk .settings-stream .segmented .opt-btn.active, body.theme-chalk .settings-stream .segmented .opt-btn.active:hover {
+    background: #636366; color: #FFFFFF; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32); }
+
+  /* ===== 상태창 두 페이지(꾸미기·옷장, 시안 2026-12-14): 한 칸에 겹쳐 창 높이가 페이지마다 바뀌지 않는다.
+     넘어갈 때 꾸미기는 왼쪽으로, 옷장은 오른쪽에서 16px 미끄러지며 흐려진다 ===== */
+  .bubble .pages { display: grid; }
+  .bubble .pages > .tab-pane {
+    grid-area: 1 / 1; display: flex; flex: 0 0 auto; margin: 0; padding: 0; overflow: visible; -webkit-mask-image: none; mask-image: none;
+    visibility: hidden; opacity: 0; transform: translateX(16px);
+    transition: opacity 0.2s ease, transform 0.24s cubic-bezier(.22,1,.36,1), visibility 0s linear 0.24s;
+  }
+  .bubble .pages > #paneNotes:not(.active) { transform: translateX(-16px); }   /* 메모가 첫 페이지: 떠날 때 왼쪽으로 */
+  .bubble .pages > .tab-pane.active { visibility: visible; opacity: 1; transform: none; transition: opacity 0.2s ease, transform 0.24s cubic-bezier(.22,1,.36,1); }
+  .bubble:has(#paneConsent.active) .pages, .bubble:has(#paneConsent.active) #wardrobeBtn, .bubble:has(#paneConsent.active) #lookBtn { display: none; }
+  .bubble:not([data-page="notes"]) .notes-only, .bubble[data-page="notes"] .sub-only,
+  .bubble:not([data-page="look"]) .look-only, .bubble:not([data-page="wardrobe"]) .wardrobe-only { display: none; }
+  .bubble .top-left { gap: 4px; }
+  #pageBack { margin-left: -6px; }   /* 화살표 잉크가 아래 내용의 왼쪽 선에 맞게 */
+
+  /* 옷장: 물건이 주인공. 고른 칸은 반전 없이 아래 6px 점과 이름 색으로만 */
+  .wardrobe { gap: 16px; --w-red: #C8372D; --w-grn: #2F7D4F; }
+  body.theme-chalk .wardrobe { --w-red: #E0584D; --w-grn: #4BA672; }
+  .wardrobe .shelf { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .wardrobe .obj { position: relative; height: 116px; border: 0; border-radius: 12px; background: transparent; color: var(--muted);
+                   display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 6px 4px 12px;
+                   font: 600 12px/1.3 inherit; cursor: pointer; transition: background-color 0.14s ease; }
+  .wardrobe .obj:hover { background: rgba(127, 127, 127, 0.16); }
+  .wardrobe .obj[aria-pressed="true"] { color: var(--panel-fg); }
+  .wardrobe .obj[aria-pressed="true"]::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--panel-fg); }
+  .wardrobe .obj .own { position: absolute; right: 8px; top: 8px; width: 16px; height: 16px; border-radius: 50%; background: var(--panel-fg); color: var(--panel-bg);
+                        display: flex; align-items: center; justify-content: center; }
+  .wardrobe .art { height: 80px; display: flex; align-items: center; justify-content: center; }
+  .wardrobe .art svg { width: 80px; height: 80px; overflow: visible; }
+  .wardrobe .w-red { fill: var(--w-red); } .wardrobe .w-grn { fill: var(--w-grn); } .wardrobe .w-bg { fill: var(--panel-bg); }
+  .wardrobe .w-st { stroke: var(--panel-fg); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+  .wardrobe .w-stg { stroke: var(--w-grn); stroke-width: 5; stroke-linecap: round; fill: none; }
+  .wardrobe .w-ant { stroke: var(--panel-fg); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+  .ward-act { flex: 1 1 auto; display: flex; flex-direction: column; gap: 4px; }
+  .ward-sub { position: relative; height: 18px; font-size: 13px; line-height: 18px; color: var(--muted); }
+  .ward-sub span { position: absolute; left: 0; top: 0; white-space: nowrap; opacity: 0; transition: opacity 0.18s ease; }
+  .ward-sub span.on { opacity: 1; }
+  .ward-fact { margin: 0; min-height: 17px; font-size: 12px; line-height: 17px; color: var(--muted); }
+  .ward-btns { display: flex; gap: 8px; margin-top: auto; }
+  .ward-btns.off { visibility: hidden; }   /* 버튼 자리는 남겨 창이 튀지 않게 */
+  .ward-btn { flex: 1 1 0; height: 44px; box-sizing: border-box; border-radius: 999px; border: 2px solid var(--panel-fg); background: transparent;
+              color: var(--panel-fg); font: 600 13px/1 inherit; cursor: pointer; }
+  .ward-btn.primary { background: var(--panel-fg); color: var(--panel-bg); }
+  .ward-btn[hidden] { display: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .bubble .pages > .tab-pane, .ward-sub span, .wardrobe .obj { transition: none; }
+  }
+  /* 상태창이 ro 위에 열릴 때 머리 위 코스튬(모자·뿔)과 몸으로 답하기(기지개·한 발짝)가 창 모서리에 닿지 않게 띄운다.
+     전에는 쉬는 중에도 모자 꼭대기가 창 아래 모서리에서 1~2px였다(실측 2026-12-14). 창 위쪽에 남는 여유(18~43px) 안에서 해결된다 */
+  body:not(.place-top) .bubble { margin-bottom: calc(8px + 14px * var(--pet-scale, 1)); }
+
+  /* 메뉴 막대 모드(2026-12-15): 아이콘을 누르면 상태창만 메뉴 막대 바로 밑에 붙는다. ro는 이미 막대에 있으니 또 띄우지 않는다.
+     옷장에서만 입어 보는 거울로 창 아래에 선다. opacity 0은 네이티브 유리 몸통도 함께 끄게 한다(glassPose) */
+  body.under-bar .stage { justify-content: flex-start; align-items: center; padding-top: 6px; }
+  body.under-bar .bubble { transform-origin: top center; }
+  body.under-bar:has(#bubble:not([data-page="wardrobe"])) .pet-wrap { opacity: 0; visibility: hidden; }
+
+  /* ===== 메모장(2026-12-15): 상태창의 첫 페이지. 창 높이는 꾸미기 페이지가 정하고(contain: size), 메모는 그 안에서 스크롤한다.
+     노션처럼 줄 앞 기호 + 스페이스로 바로 서식이 된다. 글자 크기는 15·13·12 세 가지, 간격은 4·8·16만 ===== */
+  /* 글을 쓰고 읽는 면이라 유리를 더 채운다. 거의 투명한 유리(.06)에서는 뒤 화면의 글·그림이 메모와 겹쳐 읽을 수 없었다(실측 2026-12-15) */
+  body.native-panel-glass .bubble[data-page="notes"] { background: rgba(255, 255, 255, 0.86); }
+  body.native-panel-glass.theme-chalk .bubble[data-page="notes"] { background: rgba(18, 18, 20, 0.82); }
+  /* 메모 칸은 자리를 못 박는다. flex에 맡기면 WebKit이 글 길이만큼 늘려(345 → 1000px) 긴 메모에서 화면 전체가 밀렸다(실제 앱 실측 2026-12-16) */
+  .bubble .pages > .notes { contain: size; display: block; position: relative; }
+  .note-editor { position: absolute; inset: 0 0 32px; overflow-y: auto; outline: none; font-size: 13px; line-height: 21px; color: var(--panel-fg);
+                 overflow-wrap: anywhere; caret-color: var(--panel-fg); cursor: text; -webkit-user-select: text; user-select: text; }
+  .note-editor .nb { min-height: 21px; padding: 2px 0; white-space: pre-wrap; }
+  .note-editor .nb[data-t="h1"] { font-size: 15px; font-weight: 800; letter-spacing: -0.01em; padding-top: 8px; }
+  .note-editor .nb[data-t="h1"]:first-child { padding-top: 0; }
+  .note-editor .nb[data-t="h2"] { font-weight: 800; padding-top: 8px; }
+  .note-editor .nb[data-t="li"], .note-editor .nb[data-t="ol"], .note-editor .nb[data-t="todo"] { position: relative; padding-left: 24px; }
+  .note-editor .nb[data-l="1"] { margin-left: 24px; }   /* 하위 항목의 표시가 상위 항목의 글 앞에 맞는다 */
+  .note-editor .nb[data-l="2"] { margin-left: 48px; }
+  .note-editor .nb[data-l="3"] { margin-left: 72px; }
+  .note-editor .nb[data-t="li"]::before { content: ""; position: absolute; left: 7px; top: 9.5px; width: 6px; height: 6px; border-radius: 50%; background: var(--panel-fg); }
+  .note-editor .nb[data-t="ol"]::before { content: attr(data-n) "."; position: absolute; left: 0; width: 18px; text-align: right; font-weight: 600; }
+  .note-editor .nb-check { position: absolute; left: 0; top: 4.5px; width: 16px; height: 16px; border-radius: 50%; background: rgba(0, 0, 0, 0.09);
+                           color: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  body.theme-chalk .note-editor .nb-check { background: rgba(255, 255, 255, 0.16); }
+  .note-editor .nb[data-done] .nb-check { background: var(--panel-fg); color: var(--panel-bg); }
+  .note-editor .nb[data-done] { color: var(--muted); text-decoration: line-through; }
+  .note-editor .nb[data-t="quote"] { padding-left: 16px; position: relative; color: var(--muted); }
+  .note-editor .nb[data-t="quote"]::before { content: ""; position: absolute; left: 4px; top: 4px; bottom: 4px; width: 3px; border-radius: 999px; background: var(--panel-fg); }
+  .note-editor .nb[data-t="code"] { white-space: pre-wrap; font: 12px/18px ui-monospace, Menlo, monospace; background: var(--panel-fg); color: var(--panel-bg);
+                                     caret-color: var(--panel-bg); border-radius: 12px; padding: 8px 16px; margin: 4px 0; }
+  .note-editor .nb[data-t="hr"] { min-height: 0; height: 0; padding: 0; margin: 12px 0; border-top: 1px solid var(--divider); }
+  .note-editor code { font: 12px ui-monospace, Menlo, monospace; background: rgba(127, 127, 127, 0.16); border-radius: 6px; padding: 1px 4px; }
+  .note-editor b, .note-editor strong { font-weight: 700; }
+  .note-ph { position: absolute; top: 0; left: 0; margin: 0; font-size: 13px; line-height: 21px; padding: 2px 0; color: var(--muted); pointer-events: none; }
+  .notes:not(.empty) .note-ph { display: none; }
+  .bubble .top-left { flex: 1 1 auto; min-width: 0; }
+  .note-next { flex: 1 1 auto; min-width: 0; height: 28px; margin-right: 8px; border: 0; padding: 0; background: transparent; color: var(--panel-fg); cursor: pointer;
+               display: flex; align-items: center; gap: 8px; border-radius: 999px; font-family: inherit; font-size: 13px; font-weight: 600; line-height: 21px; text-align: left; }
+  .note-next[hidden], #notesBrand[hidden], .bubble:has(#paneConsent.active) .note-next { display: none; }
+  .note-next .nb-dot { flex: none; width: 16px; height: 16px; border-radius: 50%; background: rgba(0, 0, 0, 0.09); color: transparent; display: flex; align-items: center; justify-content: center; }
+  body.theme-chalk .note-next .nb-dot { background: rgba(255, 255, 255, 0.16); }
+  .note-next .next-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .note-next[aria-checked="true"] .nb-dot { background: var(--panel-fg); color: var(--panel-bg); }
+  .note-next[aria-checked="true"] .next-text { color: var(--muted); text-decoration: line-through; }
+  .note-next.in { animation: note-next-in 0.2s ease; }
+  @keyframes note-next-in { from { opacity: 0; transform: translateY(8px); } }
+  @media (prefers-reduced-motion: reduce) { .note-next.in { animation: none; } }
+  .note-state { position: absolute; left: 0; bottom: 0; margin: 0; font-size: 12px; line-height: 24px; color: var(--panel-fg); }
+  .note-hints[hidden], .note-state[hidden] { display: none; }
+  .note-hints { position: absolute; left: 0; bottom: 0; display: flex; gap: 8px; transition: opacity 0.3s ease; }
+  .notes:not(.empty) .note-hints { opacity: 0.5; }
+  .note-hints span { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.09);
+                     font-size: 12px; color: var(--muted); }
+  body.theme-chalk .note-hints span { background: rgba(255, 255, 255, 0.12); }
+  .note-hints b { font: 600 12px/1 ui-monospace, Menlo, monospace; color: var(--panel-fg); }

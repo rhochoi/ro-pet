@@ -29,13 +29,17 @@ def ensure_dir(path):
     return path
 
 
-def atomic_write(path, text):
+def atomic_write(path, text, sync=False):
+    """sync=True면 바꿔 끼우기 전에 디스크까지 내려쓴다(Mac이 갑자기 꺼져도 빈 파일이 남지 않게)."""
     path = Path(path).expanduser()
     ensure_dir(path.parent)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
+            if sync:
+                f.flush()
+                os.fsync(f.fileno())
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
     except BaseException:

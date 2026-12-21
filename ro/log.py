@@ -46,7 +46,7 @@ SECRET_VALUE = re.compile(
     r"|AIza[0-9A-Za-z_-]{30,}|xox[abp]-[A-Za-z0-9-]{10,}|[sr]k_(?:live|test)_[A-Za-z0-9]{10,}"
     r"|glpat-[A-Za-z0-9_-]{16,}|\bhf_[A-Za-z0-9]{20,}|\bnpm_[A-Za-z0-9]{30,}|\bya29\.[A-Za-z0-9_-]{20,}|\bASIA[0-9A-Z]{16}"
     r"|GOCSPX-[A-Za-z0-9_-]{20,}|xox[er][.-][A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
-    r"|shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{24,}|\bdop_v1_[a-f0-9]{32,}|hooks\.slack\.com/services/[A-Za-z0-9/]{20,}"
+    r"|\bwhsec_[A-Za-z0-9+/]{16,}={0,2}|shp(?:at|ca|pa|ss)_[A-Fa-f0-9]{24,}|\bdop_v1_[a-f0-9]{32,}|hooks\.slack\.com/services/[A-Za-z0-9/]{20,}"
     r"|\b\d{6,12}:AA[A-Za-z0-9_-]{30,}|\bRO1\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{40,}"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
     r"|\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]+)"  # JWT
@@ -57,13 +57,15 @@ MASK = "[REDACTED]"
 # AWS_SECRET_ACCESS_KEY·PGPASSWORD)도 잡되, token_count·tokens처럼 뒤에 다른 말이 붙은 이름은 그대로 둔다.
 SECRET_ASSIGN = re.compile(
     r"(?<![A-Za-z0-9_-])((?:[A-Za-z0-9]+[_-])*(?:PG)?(?:pass(?:word|wd)?|secret|token|api[_-]?key|authorization)"
-    r"(?:[_-]?(?:access[_-]?)?key)?)(\s*[:=]\s*)(?!\[REDACTED\])"
+    r"(?:[_-]?(?:access[_-]?)?key)?)((?:\\?[\"'])?\s*[:=]\s*)(?![\"']?\[REDACTED\])"   # JSON의 "password": "…"처럼 이름이 따옴표로 닫힌 것도
     r"(\"[^\"]*\"|'[^']*'|[^\s&]+)", re.I)   # 따옴표 없는 값은 & 앞까지(URL의 다음 매개변수는 남긴다)
 # "비밀번호는 hunter2"처럼 조사로 이어진 값: 숫자·기호가 섞인 낱말만 비밀로 본다("비밀번호는 어떻게"는 그대로)
 SECRET_KO = re.compile(
     r"(비밀\s*번호|비번|패스워드|암호|토큰)(\s*[:=]\s*|\s*(?:은|는|이|가)\s+(?=\"|'|\S*[0-9!@#$%^&*_-])|\s+(?=[A-Za-z0-9!@#$%^&*_-]*[0-9!@#$%^&*][A-Za-z0-9!@#$%^&*_-]*))"
     r"(?!\[REDACTED\])(\"[^\"]*\"|'[^']*'|\S+)")
 BEARER = re.compile(r"\bBearer\s+(?!\[REDACTED\])[A-Za-z0-9._~+/-]+=*", re.I)
+# Authorization 헤더의 Basic 값은 아이디:비밀번호를 그대로 담는다. "Basic information" 같은 말은 남기려고 머리글 이름이 있을 때만
+BASIC = re.compile(r"(authorization(?:\\?[\"'])?\s*[:=]\s*(?:\\?[\"'])?Basic\s+)(?!\[REDACTED\])[A-Za-z0-9+/_-]+={0,2}", re.I)
 # 여러 줄 키 블록은 머리만이 아니라 본문까지 통째로 가린다(END가 잘려 없으면 끝까지)
 PEM_BLOCK = re.compile(r"-----BEGIN [A-Z0-9 ]*(?:PRIVATE KEY|CERTIFICATE|PGP PRIVATE KEY BLOCK)-----"
                        r"[\s\S]*?(?:-----END [A-Z0-9 ]*-----|\Z)")
@@ -87,6 +89,7 @@ def redact(obj):
         obj = URL_USERINFO.sub(lambda m: m[1] + MASK + "@", obj)
         obj = SECRET_VALUE.sub(MASK, obj)
         obj = BEARER.sub("Bearer " + MASK, obj)
+        obj = BASIC.sub(lambda m: m[1] + MASK, obj)
         obj = SECRET_ASSIGN.sub(lambda m: m[1] + m[2] + MASK, obj)
         obj = SECRET_EN.sub(lambda m: m[1] + m[2] + MASK, obj)
         obj = CURL_USER.sub(lambda m: m[1] + MASK, obj)
@@ -168,7 +171,8 @@ def read(day, log_dir=LOG_DIR):
     if not path.exists():
         return []
     events = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    # 깨진 바이트는 대체 문자로 읽는다: 그 줄은 아래에서 JSON 오류로 빠지고, 나머지 줄은 그대로 읽힌다
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             e = json.loads(line)
         except json.JSONDecodeError:

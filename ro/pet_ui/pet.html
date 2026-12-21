@@ -7,21 +7,62 @@
 <style>
 __RO_CSS__</style>
 </head>
-<body class="material-clay edition-__RO_EDITION__">
+<body class="material-clay">
 <main id="stage" class="stage">
   <h1 class="sr-only">ro</h1>
-  <!-- Status window: appearance only (Color, Material, Size). All functions are gone; ro is the product. -->
-  <div id="bubble" class="bubble hidden">
+  <!-- Status window: Notes first (2026-12-15). Look (Color, Material, Size, Walking) and Wardrobe open from the top-right icons. ro below is the mirror. -->
+  <div id="bubble" class="bubble hidden" data-page="notes">
     <div id="bubbleTop" class="bubble-top">
-      <div class="top-left"><span class="brand-tag">ro</span></div>
+      <div class="top-left">
+        <span id="notesBrand" class="brand-tag notes-only">ro</span>
+        <!-- 다음 할 일 한 줄(시안 v3, 2026-12-16): 안 끝낸 첫 할 일이 스크롤에 가려 안 보일 때만 ro 자리에 -->
+        <button id="noteNext" class="note-next notes-only" type="button" role="checkbox" aria-checked="false" hidden><span class="nb-dot" aria-hidden="true"></span><span class="next-text"></span></button>
+        <button id="pageBack" class="close-x-btn sub-only" type="button" title="Back" aria-label="Back to notes"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+        <span id="lookTitle" class="brand-tag look-only">Look</span>
+        <span id="wardrobeTitle" class="brand-tag wardrobe-only">Wardrobe</span>
+      </div>
       <div class="top-right">
+        <button id="lookBtn" class="close-x-btn notes-only" type="button" title="Look" aria-label="Open look"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h11M2.5 11.5h11"/><circle cx="6" cy="4.5" r="1.75" fill="currentColor"/><circle cx="10.5" cy="11.5" r="1.75" fill="currentColor"/></svg></button>
+        <button id="wardrobeBtn" class="close-x-btn notes-only" type="button" title="Wardrobe" aria-label="Open wardrobe"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.4 4.6a1.6 1.6 0 1 1 2.3 1.4c-.4.2-.7.6-.7 1.1V8M8 8l-5.6 3.9c-.6.4-.3 1.3.4 1.3h10.4c.7 0 1-.9.4-1.3L8 8"/></svg></button>
         <button id="closeBtn" class="close-x-btn" type="button" title="Close (Esc)" aria-label="Close panel"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
       </div>
     </div>
 
     <div id="staleBanner" class="stale-banner" role="status" hidden></div>
 
-    <div id="paneSettings" class="tab-pane active">
+    <!-- 첫 실행 동의(2026-12-09 시안 승인): 한 번만 묻는다. 두 버튼은 같은 무게, 미리 고른 것 없음. 끄기는 메뉴의 Notice my pauses -->
+    <section id="paneConsent" class="tab-pane consent" aria-labelledby="consentTitle">
+      <div class="consent-head">
+        <svg class="consent-ro" width="66" height="60" viewBox="0 0 88 80" aria-hidden="true" focusable="false">
+          <rect x="0" y="0" width="72" height="30" rx="15"></rect>
+          <rect class="consent-eye" x="20" y="10" width="6" height="10" rx="3"></rect>
+          <rect class="consent-eye" x="40" y="10" width="6" height="10" rx="3"></rect>
+          <rect x="0" y="34" width="57" height="21" rx="10.5"></rect>
+          <rect x="0" y="59" width="87" height="21" rx="10.5"></rect>
+        </svg>
+        <h2 id="consentTitle" class="consent-title">Can ro notice your pauses?</h2>
+      </div>
+      <dl class="consent-rows">
+        <div><dt>Sees</dt><dd>Front app, pauses</dd></div>
+        <div><dt>Never</dt><dd>What you type</dd></div>
+        <div><dt>Then</dt><dd>Up to 4 lines a day</dd></div>
+      </dl>
+      <p class="consent-note">Mac only · off in menu</p>
+      <div class="consent-actions">
+        <button id="consentNo" class="consent-btn" type="button">Not now</button>
+        <button id="consentYes" class="consent-btn" type="button">Allow</button>
+      </div>
+    </section>
+
+    <div class="pages">
+    <!-- 메모장(2026-12-15): 노션처럼 줄 앞에 기호를 치고 스페이스를 누르면 바로 서식이 된다. 저장은 ~/.ro/notes.md 한 파일 -->
+    <section id="paneNotes" class="tab-pane notes active" aria-label="Note">
+      <div id="noteEditor" class="note-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note" spellcheck="false" translate="no"></div>
+      <p id="notePh" class="note-ph" aria-hidden="true">Write anything</p>
+      <div id="noteHints" class="note-hints" aria-hidden="true"><span><b>#</b>Title</span><span><b>-</b>List</span><span><b>[]</b>To-do</span><span><b>**</b>Bold</span></div>
+      <p id="noteState" class="note-state" role="status" hidden></p>
+    </section>
+    <div id="paneSettings" class="tab-pane">
       <div class="settings-stream">
         <div class="setting-block">
           <div id="colorTitle" class="block-title">Color</div>
@@ -48,7 +89,7 @@ __RO_CSS__</style>
           </div>
         </div>
 
-        <div class="setting-block setting-inline">
+        <div class="setting-block">
           <div id="walkTitle" class="block-title">Walking</div>
           <div class="segmented" role="group" aria-labelledby="walkTitle">
             <button class="opt-btn walk-opt active" type="button" data-walk="on" aria-pressed="true">On</button>
@@ -56,6 +97,25 @@ __RO_CSS__</style>
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- Wardrobe page: the same window flips here. ro below wears what you pick; leaving (back, close, Esc) puts a try-on back -->
+    <section id="paneWardrobe" class="tab-pane wardrobe" aria-labelledby="wardrobeTitle">
+      <div class="shelf" role="group" aria-label="Costumes">
+          <button class="obj" type="button" data-k="none" aria-pressed="true" aria-label="As is"><span class="art"><svg viewBox="0 0 60 54" aria-hidden="true"><circle cx="30" cy="27" r="14" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 4"/></svg></span><span class="nm">As is</span></button>
+          <button class="obj" type="button" data-k="hat" aria-pressed="false" aria-label="Santa hat"><span class="art"><svg viewBox="30 -16 124 60" aria-hidden="true"><path d="M46 25 C48 -8 100 -12 140 6 L128 27 Z" class="w-red w-st"/><rect x="36" y="20" width="104" height="14" rx="7" class="w-st w-bg"/><circle cx="142" cy="6" r="10" class="w-st w-bg"/></svg></span><span class="nm">Santa hat</span></button>
+          <button class="obj" type="button" data-k="scarf" aria-pressed="false" aria-label="Scarf"><span class="art"><svg viewBox="6 2 108 92" aria-hidden="true"><path d="M14 34a46 22 0 1 0 92 0a46 22 0 1 0 -92 0ZM32 34a28 9 0 1 0 56 0a28 9 0 1 0 -56 0Z" fill-rule="evenodd" class="w-red w-st"/><rect x="66" y="46" width="20" height="42" rx="10" class="w-red w-st"/><path d="M67 66h18M67 76h18" class="w-stg"/></svg></span><span class="nm">Scarf</span></button>
+          <button class="obj" type="button" data-k="rudolph" aria-pressed="false" aria-label="Rudolph"><span class="art"><svg viewBox="30 -8 130 80" aria-hidden="true"><path d="M62 27L54 0M54 11L38 6" class="w-ant"/><path d="M104 27L112 -2M112 9L128 4" class="w-ant"/><path d="M83 26q-10-12-22-6q8 12 22 6ZM83 26q10-12 22-6q-8 12-22 6Z" class="w-grn"/><circle cx="83" cy="23" r="5" class="w-red"/><circle cx="83" cy="56" r="9" class="w-red"/></svg></span><span class="nm">Rudolph</span></button>
+      </div>
+      <div class="ward-act" aria-live="polite">
+        <div class="ward-sub"><span data-s="pick">Pick something to try on.</span><span data-s="try">Trying it on. Closing puts it back.</span><span data-s="wear">ro is wearing it.</span></div>
+        <p id="wardFact" class="ward-fact"></p>
+        <div class="ward-btns">
+          <button id="wardKeep" class="ward-btn primary" type="button" hidden></button>
+          <button id="wardOff" class="ward-btn" type="button">Take off</button>
+        </div>
+      </div>
+    </section>
     </div>
 
     <div id="toast" class="toast" role="status" aria-live="polite" style="display:none;"></div>
@@ -76,8 +136,15 @@ __RO_CSS__</style>
             <path d="M 2.5 7.5 C 4.5 2.5, 8.0 2.5, 10.0 7.5 M 14.0 7.5 C 16.0 2.8, 19.5 2.8, 21.5 7.5" />
           </svg>
         </div>
+        <svg class="cos cos-head" viewBox="22.17 25.33 120.33 50.67" aria-hidden="true">
+          <g class="cos-item cos-hat"><g class="cp cp-hatall"><path d="M46 25 C48 -8 100 -12 140 6 L128 27 Z" class="cos-red cos-st"/><rect x="36" y="20" width="104" height="14" rx="7" class="cos-crm cos-st"/><circle cx="142" cy="6" r="10" class="cos-crm cos-st cp cp-pom"/></g></g>
+          <g class="cos-item cos-rudolph"><defs><radialGradient id="cosHalo"><stop offset="0" stop-color="#E0584D" stop-opacity=".95"/><stop offset=".45" stop-color="#E0584D" stop-opacity=".35"/><stop offset="1" stop-color="#E0584D" stop-opacity="0"/></radialGradient></defs><path d="M62 25.5L54 0M54 11L38 6" class="cos-ant cp cp-antl"/><path d="M104 25.5L112 -2M112 9L128 4" class="cos-ant cp cp-antr"/><g class="cp cp-holly"><path d="M83 26q-10-12-22-6q8 12 22 6ZM83 26q10-12 22-6q-8 12-22 6Z" class="cos-grn"/></g><circle cx="83" cy="23" r="5" class="cos-red cp cp-berry"/><circle cx="144" cy="58" r="38" fill="url(#cosHalo)" class="cp cp-halo"/><circle cx="144" cy="58" r="9" class="cos-red cp cp-nose"/></g>
+        </svg>
       </div>
-      <div id="layerBody" class="pill pill-body"><i class="g-env" aria-hidden="true"></i></div>
+      <div id="layerBody" class="pill pill-body"><i class="g-env" aria-hidden="true"></i>
+      <svg class="cos cos-body" viewBox="22.17 82.33 95 38" aria-hidden="true">
+        <g class="cos-item cos-scarf"><g class="cp cp-band"><rect x="18" y="68" width="106" height="16" rx="8" class="cos-red cos-st"/><path d="M42 69v14M62 69v14M82 69v14M102 69v14" class="cos-stripe"/></g><g class="cp cp-tail"><rect x="86" y="76" width="20" height="46" rx="10" class="cos-red cos-st"/><path d="M87 100h18M87 110h18" class="cos-stripe"/><rect x="85" y="72" width="22" height="12" rx="6" class="cos-red cos-st cp cp-knot"/></g></g>
+      </svg></div>
       <div id="layerBase" class="pill pill-base"><i class="g-env" aria-hidden="true"></i></div>
     </div>
     <span id="reactBadge" class="react-badge" aria-hidden="true"></span>

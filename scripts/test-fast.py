@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""시험 파일을 CPU 수만큼 나눠 동시에 돌린다(docs/PERF-DESIGN.md P8). 표준 라이브러리만 쓴다.
+"""시험 파일을 CPU 수만큼 나눠 동시에 돌린다. 표준 라이브러리만 쓴다.
 
     python3 scripts/test-fast.py            # tests/test_*.py 전부
-    python3 scripts/test-fast.py -j 4 tests/test_find.py tests/test_ocr.py
-
-파일마다 따로 `python -m pytest -q`를 띄우므로 파일끼리는 프로세스·환경 변수·tmp_path가 갈린다.
-한 파일 안의 순서는 직렬 실행과 같다. 끝에 직렬 실행과 같은 모양의 합계 한 줄을 찍고,
-하나라도 실패하면 그 파일의 출력 끝부분을 보여 주고 종료 코드 1로 끝난다.
+    python3 scripts/test-fast.py -j 4 tests/test_pet.py tests/test_site.py
 """
 import argparse
 import os
@@ -32,7 +28,6 @@ def run(path):
     for n, key in COUNT.findall(summary):
         key = "errors" if key == "error" else key
         counts[key] = counts.get(key, 0) + int(n)
-    # 5: 모은 시험 없음(정상). 그 밖의 0 아닌 코드는 실패다.
     ok = proc.returncode in (0, 5)
     return path, ok, counts, time.monotonic() - start, proc.stdout + proc.stderr
 
@@ -48,7 +43,6 @@ def main(argv=None):
     start = time.monotonic()
     results = []
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        # 오래 걸리는 파일을 먼저 넣으면 끝이 덜 늘어진다: 크기를 대신 쓴다
         futures = [pool.submit(run, p) for p in sorted(paths, key=lambda p: -p.stat().st_size)]
         for future in as_completed(futures):
             results.append(future.result())

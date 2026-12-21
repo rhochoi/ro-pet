@@ -21,7 +21,7 @@ STATE = "({react: petWrap.getAttribute('data-react'), action: currentAction, dro
 class ReactSourceTest(unittest.TestCase):
     def setUp(self):
         self.swift = (Path(pet.__file__).parent / "pet_mac.swift").read_text(encoding="utf-8")
-        self.react = self.swift.split("// MARK: 앱 반응")[1].split("@objc private func selectSize")[0]
+        self.react = self.swift.split("// MARK: 앱 반응")[1].split("private func applySize")[0]
 
     def test_reactions_are_not_motion_guide_actions(self):
         meta = pet.PET_HTML.split("const ACTION_META = {")[1].split("\n};")[0]
@@ -84,7 +84,9 @@ class ReactBehaviorTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.tmp.cleanup)
         d = cls.tmp.name
-        cls.rt = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "map.json"), edition="mini")
+        cls.rt = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "map.json"))
+        from ro import moment
+        moment.answer(False, home=d, log_dir=d)   # 첫 실행 질문은 이미 답했다: 동의 화면이 상태창을 열지 않게(반응만 본다)
         cls.server = pet.start_server(cls.rt)
         cls.addClassCleanup(cls.server.server_close)
         cls.addClassCleanup(cls.server.shutdown)

@@ -11,9 +11,8 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
-from ro import log, mapper, pet
+from ro import log, pet
 from tests._pet_browser import launch_chromium
 
 try:
@@ -33,11 +32,7 @@ class PetUiTest(unittest.TestCase):
             log.append("note", f"샘플 기록 {i}", log_dir=cls.tmp.name)
         log.append("note", "ro.bot 팔레트 작업", log_dir=cls.tmp.name)
         log.append("note", "ro.bot 와 shader 둘 다 봄", log_dir=cls.tmp.name)
-        mp = str(Path(cls.tmp.name) / "map.json")
-        mapper.save_map({"projects": [{"name": "ro.bot", "path": cls.tmp.name, "languages": [], "git": None},
-                                      {"name": "shader", "path": cls.tmp.name, "languages": [], "git": None}],
-                         "tools": {}}, mp)
-        rt = pet.PetRuntime(home=cls.tmp.name, log_dir=cls.tmp.name, map_path=mp)
+        rt = pet.PetRuntime(home=cls.tmp.name, log_dir=cls.tmp.name)
         cls.fs = tempfile.TemporaryDirectory()                          # 정리 대상은 ~/.ro(감사 대상) 밖에 둔다
         cls.org_root = Path(cls.fs.name).resolve() / "downloads"
         cls.org_root.mkdir()

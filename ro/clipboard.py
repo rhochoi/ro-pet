@@ -324,6 +324,15 @@ def status(home=config.HOME, *, access: str = "default", now: float | None = Non
     }
 
 
+def summary(home=config.HOME, *, access: str = "default", now: float | None = None) -> dict:
+    """펫 상태 응답(/api/state)용: 항목 본문 없이 켜짐·권한·개수와 rev(항목이 바뀌면 달라짐)만 준다.
+    항목은 화면이 필요할 때 /api/clipboard(op: list)로 받는다. 상태 응답 크기의 40%가 여기서 나왔다."""
+    st = status(home, access=access, now=now)
+    items = st.pop("items")
+    st["rev"] = hashlib.sha256(json.dumps([[i.get("id"), i.get("pinned")] for i in items]).encode()).hexdigest()[:12]
+    return st
+
+
 def api(
     data: dict,
     *,

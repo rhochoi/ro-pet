@@ -159,6 +159,18 @@ class HostPointerTest(unittest.TestCase):
         self.assertGreater(self.page.evaluate("lastUserActivity"), 0)
         self.assertIn("translate", self.page.evaluate("eyesWrap.style.transform"))
 
+    def test_gaze_follow_does_not_restart_a_transform_transition_per_move(self):
+        """AUD-09: 포인터마다 끊기고 새로 생기는 transform 전환이 WebKit 메모리를 쌓았다."""
+        props = "getComputedStyle(eyesWrap).transitionProperty"
+        self.page.evaluate("clearHeadGaze()")
+        self.assertIn("transform", self.page.evaluate(props))
+        self.send([self.x + self.w + 40, self.x + self.w + 60])
+        self.assertEqual(self.page.evaluate("petWrap.dataset.gaze"), "active")
+        self.assertNotIn("transform", self.page.evaluate(props))
+        self.assertEqual(self.page.evaluate("document.getAnimations().filter(a => a.transitionProperty === 'transform' && a.effect.target === eyesWrap).length"), 0)
+        self.page.evaluate("clearHeadGaze()")
+        self.assertIn("transform", self.page.evaluate(props))
+
     def test_swift_host_takes_the_first_click_while_inactive(self):
         src = (Path(pet.__file__).parent / "pet_mac.swift").read_text(encoding="utf-8")
         self.assertIn("override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }", src)

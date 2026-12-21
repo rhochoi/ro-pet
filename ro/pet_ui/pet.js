@@ -69,9 +69,8 @@ let pickedAction = null;
 let moodFailure = false;
 let previewLockUntil = 0;
 const INITIAL_PREFS = __RO_PREFS__;
-const COLOR_CHOICES = ["auto", "light", "dark", "orange"];
+const COLOR_CHOICES = ["auto", "light", "dark"];
 const PANEL_CHOICES = ["auto", "light", "dark"];
-const ORANGE = "#F3874E";
 let colorMode = COLOR_CHOICES.includes(INITIAL_PREFS.color) ? INITIAL_PREFS.color : "auto";
 let panelMode = PANEL_CHOICES.includes(INITIAL_PREFS.panel) ? INITIAL_PREFS.panel : "auto";
 let materialMode = ["clay", "glass"].includes(INITIAL_PREFS.material) ? INITIAL_PREFS.material : "clay";
@@ -109,8 +108,9 @@ function updatePetCaption() {
   petCaption.textContent = currentAction ? (ACTION_META[currentAction]?.label || currentAction) : moodMeta.label;
 }
 
+// 상태창은 늘 ro 색을 따른다. 따로 고르던 메뉴(Panel color)는 뺐다(감사 2026-12-11 #4). 예전에 저장한 panel 값은 화면에 쓰지 않는다
 function panelIsDark() {
-  return panelMode === "dark" || (panelMode === "auto" && systemDark);
+  return glassIsDark();
 }
 
 function glassIsDark() {
@@ -125,7 +125,6 @@ function updateLookUI() {
   });
   document.body.classList.toggle("theme-chalk", panelIsDark());
   document.body.classList.toggle("glass-dark", glassIsDark());
-  document.body.classList.toggle("color-orange", colorMode === "orange");
   syncPanelGlass();
   notifyHost({ type: "look", color: colorMode, panel: panelMode });
   notifyHost({ type: "prefs", material: materialMode, lang: RoI18n.lang === "ko" ? "ko" : "en" });
@@ -144,6 +143,148 @@ window.setLookPref = function(key, value) {
   return savePrefs({ [key]: value });
 };
 
+/* 색 두 개(상태창·ro)를 한 요청으로 바꾼다 */
+window.setLookPrefs = function(changes) {
+  const ok = {};
+  if (COLOR_CHOICES.includes(changes.color)) { colorMode = changes.color; ok.color = changes.color; }
+  if (PANEL_CHOICES.includes(changes.panel)) { panelMode = changes.panel; ok.panel = changes.panel; }
+  if (!Object.keys(ok).length) return;
+  updateLookUI();
+  return savePrefs(ok);
+};
+
+/* 코스튬: 상태창의 옷장 페이지가 setCostume을 부른다. persist=false는 입어 보기만(저장하지 않고 옷장을 떠나면 돌아온다) */
+const COSTUME_CHOICES = ["none", "hat", "scarf", "rudolph"];
+let costumeSaved = COSTUME_CHOICES.includes(INITIAL_PREFS.costume) ? INITIAL_PREFS.costume : "none";
+/* 입을 때는 ro의 눈과 층이 같이 받는다(data-cos-in, 520ms·루돌프 600ms). 벗을 때는 200ms 동안 벗는 모습을 보인 뒤 바꾼다(data-cos-out).
+   앱을 켤 때 저장된 코스튬은 animate=false라 아무 반응 없이 입는다 */
+const COS_IN_MS = { hat: 520, scarf: 520, rudolph: 600 };
+const COS_OUT_MS = 200;
+let cosInTimer = null, cosOutTimer = null;
+function applyCostume(id, animate) {
+  cancelCostumeBeat();
+  clearTimeout(cosInTimer); clearTimeout(cosOutTimer);
+  delete petWrap.dataset.cosIn; delete petWrap.dataset.cosOut; delete petWrap.dataset.cosRing;
+  const prev = petWrap.dataset.costume || "none";
+  const moving = animate && !cosReduced();
+  if (moving && id === "none" && COS_IN_MS[prev]) {
+    petWrap.dataset.cosOut = prev;
+    cosOutTimer = setTimeout(() => { delete petWrap.dataset.cosOut; wearNow(id, false); }, COS_OUT_MS);
+    return;
+  }
+  wearNow(id, moving);
+}
+function wearNow(id, animate) {
+  cancelCostumeBeat();
+  petWrap.dataset.costume = id;
+  petWrap.classList.remove("cos-putting");
+  if (animate && id !== "none") {
+    void petWrap.offsetWidth;
+    petWrap.classList.add("cos-putting");
+    petWrap.dataset.cosIn = id;
+    cosInTimer = setTimeout(() => { delete petWrap.dataset.cosIn; }, COS_IN_MS[id] || 520);
+  }
+}
+window.setCostume = function(id, persist) {
+  if (!COSTUME_CHOICES.includes(id)) return false;
+  applyCostume(id, true);
+  if (persist) { costumeSaved = id; apiPost("/api/prefs", { costume: id }).catch(() => {}); }
+  return true;
+};
+window.costumePreviewEnd = function() { applyCostume(costumeSaved, false); };
+
+/* 코스튬의 가끔 나오는 행동. 무작위 간격은 "언제 나올지 몰라 계속 쳐다보게" 만들어서 버렸다(2026-12-11 재설계).
+   지금 규칙: 사람이 타자를 멈추고 45초가 지나면 한 번. 다음 타자가 들어오기 전에는 다시 나오지 않는다. 10분에 최대 3번.
+   코스튬마다 하나뿐이라 뽑기도 없다. 쉬는 중일 때만, 만지거나 창이 가려지면 멈추고, 동작 줄이기면 하지 않는다. 숨쉬기는 CSS가 따로 한다 */
+const COS_BEATS = { hat: ["a", 2600], scarf: ["b", 1400], rudolph: ["a", 4000] };
+const COS_BEAT_AFTER_MS = 45000;
+const COS_BEAT_CAP = { count: 3, windowMs: 600000 };
+let cosBeatTimer = null;
+let cosNextTimer = null;
+let cosBeatSpent = false;
+const cosBeatTimes = [];
+function cancelCostumeBeat() {
+  clearTimeout(cosBeatTimer);
+  cosBeatTimer = null;
+  delete petWrap.dataset.cosBeat;
+}
+function costumeBeatAllowed() {
+  if (!COS_BEATS[petWrap.dataset.costume] || document.hidden || petWrap.dataset.cosBeat || petWrap.dataset.cosIn || petWrap.dataset.cosOut) return false;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  if (hostAmbient.typing || hostAmbient.secure || !bubble.classList.contains("hidden")) return false;
+  return currentMood === "idle" && !currentAction && !isDrowsy && !isPetHover && !RoMotion.busy() && !petWrap.hasAttribute("data-react");
+}
+function scheduleCostumeBeat() {
+  clearTimeout(cosNextTimer);
+  if (cosBeatSpent) return;
+  cosNextTimer = setTimeout(() => {
+    const t = performance.now();
+    while (cosBeatTimes.length && t - cosBeatTimes[0] > COS_BEAT_CAP.windowMs) cosBeatTimes.shift();
+    if (cosBeatTimes.length >= COS_BEAT_CAP.count) return;
+    if (!costumeBeatAllowed()) { scheduleCostumeBeat(); return; }   // 지금 바쁘면 쉬는 시간이 다시 45초 쌓일 때까지 미룬다
+    const [which, ms] = COS_BEATS[petWrap.dataset.costume];
+    petWrap.dataset.cosBeat = which;
+    cosBeatTimer = setTimeout(cancelCostumeBeat, ms + 300);
+    cosBeatTimes.push(t);
+    cosBeatSpent = true;
+  }, COS_BEAT_AFTER_MS);
+}
+/* 타자가 멈춘 순간이 쉼의 시작이다. 타자가 시작되면 기다리던 행동을 거두고, 멈추면 다시 한 번을 허락한다 */
+function costumeTypingChanged(typing) {
+  if (typing) { clearTimeout(cosNextTimer); return; }
+  cosBeatSpent = false;
+  scheduleCostumeBeat();
+}
+scheduleCostumeBeat();
+document.addEventListener("visibilitychange", () => { if (document.hidden) cancelCostumeBeat(); });
+
+/* 사람이 만든 순간에 반응하는 짧은 동작: 쓰다듬기(hover)·클릭(poke)·깨어남(wake). 가끔 나오는 행동보다 우선한다 */
+const COS_REACT_MS = { hover: 700, poke: 1300, wake: 900 };
+const cosReactAt = { hover: 0, poke: 0 };
+/* 루돌프 코 링: 클릭은 크게(r 38), 쓰다듬기는 작게(r 20). 연타해도 2초에 한 번 */
+const COS_RING_MS = { big: 600, small: 500 };
+let cosRingAt = 0, cosRingTimer = null;
+function costumeRing(size) {
+  const t = performance.now();
+  if (t - cosRingAt < 2000) return;
+  cosRingAt = t;
+  clearTimeout(cosRingTimer);
+  delete petWrap.dataset.cosRing;
+  void petWrap.offsetWidth;
+  petWrap.dataset.cosRing = size;
+  cosRingTimer = setTimeout(() => { delete petWrap.dataset.cosRing; }, COS_RING_MS[size] + 100);
+}
+const cosReduced = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+function costumeReact(kind) {
+  if (!COS_BEATS[petWrap.dataset.costume] || document.hidden || cosReduced()) return;
+  const t = performance.now();
+  if (kind in cosReactAt) {
+    if (t - cosReactAt[kind] < (kind === "hover" ? 3500 : 500)) return;
+    cosReactAt[kind] = t;
+  }
+  cancelCostumeBeat();
+  void petWrap.offsetWidth;
+  petWrap.dataset.cosBeat = kind;
+  cosBeatTimer = setTimeout(cancelCostumeBeat, COS_REACT_MS[kind] + 300);
+  if (petWrap.dataset.costume === "rudolph" && (kind === "poke" || kind === "hover")) costumeRing(kind === "poke" ? "big" : "small");
+}
+/* 끌리거나 떨어질 때 코스튬이 한 박자 늦게 따라 흔들린다. RoMotion이 도는 동안 창 속도를 먹는 스프링 하나를 돌린다 */
+const cosSway = { a: 0, w: 0, t: 0 };
+function costumeSway(vx, t) {
+  if (vx == null || !COS_BEATS[petWrap.dataset.costume] || cosReduced()) {
+    cosSway.a = 0; cosSway.w = 0; cosSway.t = 0;
+    petWrap.style.removeProperty("--cos-sw");
+    return;
+  }
+  const dt = cosSway.t ? Math.min(0.05, (t - cosSway.t) / 1000) : 0.016;
+  cosSway.t = t;
+  const target = Math.max(-10, Math.min(10, -vx * 0.012));   // 오른쪽으로 가면 끝이 왼쪽으로 처진다
+  cosSway.w += (-140 * (cosSway.a - target) - 10 * cosSway.w) * dt;
+  cosSway.a += cosSway.w * dt;
+  petWrap.style.setProperty("--cos-sw", cosSway.a.toFixed(2));
+}
+applyCostume(costumeSaved, false);
+
 const savedPrefs = {
   material: materialMode, color: colorMode, panel: panelMode,
   size: ["small", "medium", "big"].includes(INITIAL_PREFS.size) ? INITIAL_PREFS.size : "medium",
@@ -159,6 +300,28 @@ async function savePrefs(changes) {
   const why = r ? (r.error || r.output || "") : "Could not reach the server";
   showToast([h("div", { class: "toast-head", text: "Could not save the setting, so it was reverted. Please try again." }),
     why ? h("div", { class: "block-sub", text: why }) : null], 5000);
+}
+
+/* 몸으로 답하기(시안 2026-12-14): 상태창에서 값을 바꾸면 ro가 몸으로 한 번 받는다. 변화는 원인 가까이에서 확인될 때
+   가장 잘 이해된다. 일어난 일만 보여 주고 감정은 연기하지 않는다(원칙 5). 같은 값을 다시 누르면 아무것도 하지 않는다.
+   크기 = 기지개(0.42s), 색·재질 = 깜빡(0.13s), 걷기 끔 = 머리가 내려앉음(0.36s), 걷기 켬 = 한 발짝(0.36s).
+   동작 줄이기·졸 때·끌거나 흔드는 중에는 하지 않는다 */
+const ANSWER_MS = { stretch: 420, settle: 360, hop: 360 };
+let answerTimer = null;
+function answerWithBody(kind) {
+  if (cosReduced() || isDrowsy || currentAction === "drowsy" || RoMotion.busy()) return false;
+  clearTimeout(answerTimer);
+  if (kind === "blink") {
+    eyeL.classList.add("blink"); eyeR.classList.add("blink");
+    answerTimer = setTimeout(() => { eyeL.classList.remove("blink"); eyeR.classList.remove("blink"); }, 130);
+    return true;
+  }
+  if (!ANSWER_MS[kind]) return false;
+  delete petWrap.dataset.answer;
+  void petWrap.offsetWidth;   // 같은 반응을 잇달아 눌러도 처음부터 다시
+  petWrap.dataset.answer = kind;
+  answerTimer = setTimeout(() => { delete petWrap.dataset.answer; }, ANSWER_MS[kind]);
+  return true;
 }
 
 /* 크기 */
@@ -180,6 +343,7 @@ if (!isNativeHost && PET_SCALES[INITIAL_PREFS.size]) window.setPetSize(INITIAL_P
 document.querySelectorAll(".size-opt").forEach(btn => {
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
+    if (!btn.classList.contains("active")) answerWithBody("stretch");
     if (isNativeHost) notifyHost({ type: "size", size: btn.dataset.size });
     else window.setPetSize(btn.dataset.size);
   });
@@ -228,6 +392,7 @@ document.querySelectorAll(".walk-opt").forEach(btn => {
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
     const enabled = btn.dataset.walk === "on";
+    if (!btn.classList.contains("active")) answerWithBody(enabled ? "hop" : "settle");
     window.setWanderState(enabled);
     notifyHost({ type: "toggleWander", enabled });
     if (!enabled && typeof window.wanderStop === "function") window.wanderStop();
@@ -255,6 +420,8 @@ function setBubbleOpen(open) {
   bubble.classList.toggle("hidden", !open);
   if (opening) document.querySelectorAll(".tab-pane").forEach(p => { p.scrollTop = 0; });
   if (!open) {
+    if (bubble.dataset.page !== "notes") setPage("notes");   // 다시 열면 언제나 메모부터
+    RoNote.flush();
     for (const id of ["connWin", "palette"]) {
       const el = document.getElementById(id);
       if (el) el.hidden = true;
@@ -262,6 +429,8 @@ function setBubbleOpen(open) {
     if (typeof setBubbleWide === "function") setBubbleWide(false);
   }
   if (open && !isNativeHost && typeof fitStage === "function") fitStage();
+  if (opening) RoNote.load();
+  if (opening && bubble.dataset.page === "notes") setTimeout(() => RoNote.focusEnd(), 0);   // 열면 바로 이어 쓸 수 있게 메모 끝에 커서
   notifyHost({ type: "bubble", open: !!open });
   syncPanelGlass();
   setTimeout(syncPanelGlass, 280);   // 열림 애니메이션이 끝난 뒤 자리를 한 번 더 맞춘다
@@ -288,15 +457,18 @@ function reportHit() {
     hitQueued = false;
     const pad = 10;
     syncPanelGlass();
-    const rects = [document.getElementById("roBot").getBoundingClientRect()];
+    const rects = underBarAlone() ? [] : [document.getElementById("roBot").getBoundingClientRect()];
     if (!bubble.classList.contains("hidden")) rects.push(bubble.getBoundingClientRect());
     notifyHost({ type: "hit", rects: rects.filter(r => r.width && r.height)
       .map(r => [r.left - pad, r.top - pad, r.width + pad * 2, r.height + pad * 2].map(Math.round)) });
   });
 }
-window.setBubblePlacement = function(isTop, isLeft) {
+function underBarAlone() { return document.body.classList.contains("under-bar") && bubble.dataset.page !== "wardrobe"; }
+window.setBubblePlacement = function(isTop, isLeft, underBar) {
   document.body.classList.toggle("place-top", !!isTop);
   document.body.classList.toggle("place-left", !!isLeft);
+  document.body.classList.toggle("under-bar", !!underBar);   // 메뉴 막대 바로 밑: 상태창만, 옷장에서는 ro가 아래
+  kickNativeGlass();
   reportHit();
 };
 
@@ -325,12 +497,15 @@ function cycleMoodPreview() {
 petWrap.addEventListener("keydown", (e) => {
   if (e.target !== petWrap || (e.key !== "Enter" && e.key !== " ")) return;
   e.preventDefault();
-  setBubbleOpen(bubble.classList.contains("hidden"));
+  const opening = bubble.classList.contains("hidden");
+  setBubbleOpen(opening);
+  // 상태창은 DOM에서 펫보다 앞에 있다. 키보드로 열면 포커스를 창 안 첫 선택 버튼으로 옮긴다
+  if (opening) (bubble.querySelector(".opt-btn.active") || bubble.querySelector("button"))?.focus();
 });
 
 petWrap.addEventListener("contextmenu", (e) => {
   e.preventDefault();
-  if (isNativeHost) notifyHost({ type: "menu", compact: true });
+  if (isNativeHost) notifyHost({ type: "menu" });
   else cycleMoodPreview();
 });
 
@@ -345,9 +520,1001 @@ closeBtn.addEventListener("click", (e) => {
   setBubbleOpen(false);
 });
 
+/* ===== 메모장(2026-12-15): 상태창의 첫 페이지. 노션처럼 줄 앞에 기호를 치고 스페이스를 누르면 바로 서식이 된다.
+   # 제목 · ## 작은 제목 · - 목록 · 1. 번호 · [] 할 일 · > 인용 · ``` 코드 · --- 구분선, 글 안에서는 **굵게** *기울임* `코드` ~~취소~~.
+   Enter는 다음 줄, Shift+Enter는 목록·인용 안의 줄바꿈이다. 목록·번호·할 일에서 Tab은 하위 항목으로, Shift+Tab은 상위로 옮긴다(딸린 하위 항목도 함께).
+   한 줄이 한 블록이고, 저장은 표준에 가까운 마크다운 한 파일(~/.ro/notes.md, 0600)이다. 저장 버튼 없이 치는 대로 저장한다 */
+const RoNote = (() => {
+  const ed = document.getElementById("noteEditor");
+  const pane = document.getElementById("paneNotes");
+  // 보이지 않는 빈 글자. 서식 바로 뒤에 커서를 둘 때와, 빈 줄을 지킬 때 쓴다. 저장할 때 지운다.
+  // Mac 한글 입력기는 조합을 끝낼 때 줄을 잠깐 비우는데, 그때 WebKit이 빈 줄을 없애 목록이 풀린다(실제 앱 실측 2026-12-15)
+  const ZW = "​";
+  const CHECK = '<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>';
+  // ₩₩₩는 한글 자판에서 ` 키를 세 번 친 것이다.
+  // 줄 앞 기호 → 블록. 스페이스를 누르는 순간 기호가 사라지고 서식이 된다
+  const SHORTCUTS = [[/^#$/, "h1"], [/^#{2,3}$/, "h2"], [/^[-*+]$/, "li"], [/^\d{1,3}[.)]$/, "ol"], [/^\[ ?\]$/, "todo"],
+                     [/^\[[xX]\]$/, "done"], [/^>$/, "quote"], [/^(```\w*|₩₩₩)$/, "code"], [/^(---|\*\*\*)$/, "hr"]];
+  const KEEP = new Set(["li", "ol", "todo", "quote"]);   // Enter를 쳐도 다음 줄이 같은 모양으로 이어지는 블록
+  const LISTS = new Set(["li", "ol", "todo"]);           // 하위 항목을 가질 수 있는 블록
+  const MAX_LEVEL = 3;                                   // 좁은 창이라 네 단까지만
+  const INLINE = [[/\*\*([^*]+)\*\*$/, "b"], [/~~([^~]+)~~$/, "s"], [/`([^`]+)`$/, "code"],
+                  [/(?:^|[^*\w])\*([^*\s][^*]*)\*$/, "i"], [/(?:^|[^_\w])_([^_\s][^_]*)_$/, "i"]];
+  let saved = null, timer = 0, loaded = false;
+
+  // ---------- 블록 만들기·읽기 ----------
+  // 굵게 안의 기울임처럼 겹친 서식도 읽는다(⌘B로 이미 서식이 있는 글을 굵게 할 수 있다). 코드 안은 글자 그대로
+  // 1·2 코드(백틱이 든 코드는 더 긴 백틱으로 감싼다) · 3 굵게 · 4 취소 · 5·6 기울임
+  const MARKS = /(`+)(?!`)([\s\S]*?[^`])\1(?!`)|\*\*(?=\S)((?:`+[^`]+`+|(?!\*\*(?!\*)|\s+\*\*)[^`])+?)\*\*(?!\*)|~~(?=\S)((?:`+[^`]+`+|(?!~~)[^`])+)~~|\*(?![*\s])((?:`+[^`]+`+|[^*`]|\*\*(?:`+[^`]+`+|[^*`])+\*\*)+)\*(?!\*)|_([^_\s][^_]*)_|<(b|i|s)>([\s\S]+?)<\/\7>/;
+  // \*처럼 \를 붙인 기호는 서식이 아니라 글자다. 읽는 동안 잠시 다른 글자로 바꿔 두었다가 되돌린다
+  const SYMBOLS = "*_~`\\<#&";
+  const hide = (t) => t.replace(/\\([*_~`\\<#&])/g, (_, c) => String.fromCharCode(0xE000 + SYMBOLS.indexOf(c)));
+  const show = (t, slash) => t.replace(/[\uE000-\uE007]/g, (c) => slash + SYMBOLS[c.charCodeAt(0) - 0xE000]);
+  const plain = (t) => document.createTextNode(show(t.replace(/<br\s*\/?>/gi, "\n"), ""));   // 줄 안의 줄바꿈은 파일에 <br>로 적는다
+  // 글자로 쓴 "- ", "12. " 같은 줄 머리는 표준 마크다운대로 \를 붙여 적는다. 다시 열 때 목록으로 바뀌지 않는다
+  const HEAD = "#{1,6}(?=\\s|$)|[-*+](?=\\s|$)|>|`{3,}|~{3,}|([-*_])(?:\\s*\\3){2,}\\s*$|\\[[ xX]\\](?=\\s|$)";
+  const esc = (t) => t.replace(new RegExp(`^(\\s*)(\\\\*(?:${HEAD}))`), "$1\\$2").replace(/^(\s*\d{1,9})(\\*[.)](?=\s|$))/, "$1\\$2");
+  const unesc = (t) => t.replace(new RegExp(`^(\\s*)\\\\(\\\\*(?:${HEAD}))`), "$1$2").replace(/^(\s*\d{1,9})\\(\\*[.)](?=\s|$))/, "$1$2");
+  function inlineNodes(text) {
+    const out = [];
+    let rest = hide(text), m;
+    while (rest && (m = MARKS.exec(rest))) {
+      if (m.index) out.push(plain(rest.slice(0, m.index)));
+      const at = [2, 3, 4, 5, 6, 8].find((n) => m[n] !== undefined);
+      const el = document.createElement(at === 8 ? m[7] : ["code", "b", "s", "i", "i"][at - 2]);
+      if (at === 2) el.textContent = show(m[2], "\\").replace(/^ ([\s\S]*\S[\s\S]*) $/, "$1"); else el.append(...inlineNodes(m[at]));
+      out.push(el);
+      rest = rest.slice(m.index + m[0].length);
+    }
+    if (rest) out.push(plain(rest));
+    return out;
+  }
+  function level(b) { return Number(b.dataset.l) || 0; }
+  function setLevel(b, n) { if (n > 0) b.dataset.l = n; else delete b.dataset.l; }
+  function makeBlock(type, text, lv) {
+    const b = document.createElement("div");
+    b.className = "nb";
+    setType(b, type);
+    setLevel(b, Math.min(lv || 0, MAX_LEVEL));
+    if (type === "code") b.append(document.createTextNode(text || ""));
+    else if (type !== "hr") b.append(...inlineNodes(text || ""));
+    fill(b);
+    return b;
+  }
+  function setType(b, type) {
+    const done = type === "done";
+    const t = done ? "todo" : type;
+    b.dataset.t = t;
+    b.toggleAttribute("data-done", done);
+    let chk = b.querySelector(":scope > .nb-check");
+    if (t === "todo" && !chk) {
+      chk = document.createElement("span");
+      chk.className = "nb-check";
+      chk.contentEditable = "false";
+      chk.setAttribute("role", "checkbox");   // VoiceOver에서도 끝냄 표시를 할 수 있게
+      chk.setAttribute("aria-label", "To-do");
+      chk.innerHTML = CHECK;   // 고정된 아이콘만. 사용자 글은 textContent로만 넣는다
+      b.prepend(chk);
+    } else if (t !== "todo" && chk) chk.remove();
+    if (t === "hr") { b.contentEditable = "false"; b.replaceChildren(); }
+    else b.removeAttribute("contenteditable");
+  }
+  function body(b) { return [...b.childNodes].filter((n) => !(n.nodeType === 1 && n.classList.contains("nb-check"))); }
+  function textOf(b) { return body(b).map((n) => n.textContent).join("").replace(/​/g, ""); }
+  function fill(b) {   // 빈 블록도 줄 높이와 커서 자리를 갖게 한다. 줄바꿈으로 끝나면 마지막 빈 줄이 보이게 한다
+    if (b.dataset.t === "hr") return;
+    b.querySelectorAll("br").forEach((x) => x.remove());
+    const text = textOf(b);
+    if (!text && !body(b).some((n) => n.textContent)) b.append(document.createTextNode(ZW));
+    if (text.endsWith("\n")) b.append(document.createElement("br"));
+  }
+  function prune(b) {   // 줄을 나누고 남은 빈 서식(<b></b>)과 빈 글자를 걷어 낸다. 다음 줄까지 굵게·코드가 이어지지 않게
+    for (const n of [...b.querySelectorAll("b, strong, i, em, s, del, strike, code, span:not(.nb-check)")].reverse())
+      if (!n.closest(".nb-check") && !n.textContent.replace(/\u200B/g, "")) n.remove();
+    b.normalize();
+  }
+  function blocks() { return [...ed.children].filter((n) => n.classList && n.classList.contains("nb")); }
+
+  // ---------- 마크다운 ↔ 블록 ----------
+  function parse(md) {
+    const lines = String(md || "").replace(/\r\n?/g, "\n").split("\n");
+    const out = [];
+    let indents = [];   // 지금 줄을 감싸는 상위 항목들의 들여쓰기 칸 수(2칸·4칸·탭으로 쓴 파일을 모두 읽는다)
+    let blank = 0;   // 이어진 빈 줄. 블록 사이의 한 줄은 칸막이고, 그보다 많으면 그만큼이 빈 문단이다
+    const gaps = (n) => { for (; n > 0; n--) out.push(makeBlock("p", "")); };
+    for (let i = 0; i < lines.length; i++) {
+      let l = lines[i], lv = 0;
+      if (!l.trim()) { blank++; continue; }
+      const listed = /^[ \t]*(?:[-*+]|\d+[.)]) /.test(l);
+      if (blank) { gaps(out.length ? blank - 1 : blank); blank = 0; if (!listed) indents = []; }
+      let m = /^([ \t]*)((?:[-*+]|\d+[.)]) .*)$/.exec(l);
+      if (m && !/^(-{3,}|\*{3,})$/.test(l)) {
+        const width = m[1].replace(/\t/g, "    ").length;
+        indents = indents.filter((w) => w < width);
+        lv = indents.length;
+        indents.push(width);
+        l = m[2];
+      } else indents = [];
+      if ((m = /^(`{3,})[^`]*$/.exec(l))) {
+        const code = [], end = new RegExp("^`{" + m[1].length + ",}\\s*$");
+        for (i++; i < lines.length && !end.test(lines[i]); i++) code.push(lines[i]);
+        out.push(makeBlock("code", code.join("\n")));
+      } else if ((m = /^(#{1,3}) (.*)$/.exec(l))) out.push(makeBlock(m[1].length === 1 ? "h1" : "h2", m[2]));
+      else if ((m = /^[-*+] \[( |x|X)\] ?(.*)$/.exec(l))) out.push(makeBlock(m[1] === " " ? "todo" : "done", m[2] === "<br>" ? "" : unesc(m[2]), lv));
+      else if ((m = /^[-*+] (.*)$/.exec(l))) out.push(makeBlock("li", unesc(m[1]), lv));
+      else if ((m = /^\d+[.)] (.*)$/.exec(l))) out.push(makeBlock("ol", unesc(m[1]), lv));
+      else if ((m = /^> ?(.*)$/.exec(l))) out.push(makeBlock("quote", unesc(m[1])));
+      else if (/^(-{3,}|\*{3,})$/.test(l)) out.push(makeBlock("hr"));
+      else out.push(makeBlock("p", unesc(l)));
+    }
+    gaps(blank);
+    return out;
+  }
+  const WRAP = { B: "**", STRONG: "**", I: "*", EM: "*", S: "~~", DEL: "~~", STRIKE: "~~" };
+  function fence(t) {   // 코드 조각. 안에 `가 있으면 더 긴 `로 감싼다(표준 마크다운)
+    const runs = t.match(/`+/g) || [];
+    let q = "`";
+    while (runs.includes(q)) q += "`";
+    const gap = runs.length || t.endsWith("\\") || /^ [\s\S]*\S[\s\S]* $/.test(t) ? " " : "";
+    return (gap && q === "`" && t.endsWith("\\") ? "``" : q) + gap + t + gap + (gap && q === "`" && t.endsWith("\\") ? "``" : q);
+  }
+  function inlineMd(nodes, literal, inside = []) {   // literal: 글자로 남은 기호에 \를 붙인다
+    const parts = [];   // [표시, 글]. 이웃한 같은 서식은 하나로 합친다(**a****b** 방지)
+    nodes = nodes.filter((n) => n.nodeType !== 3 || n.nodeValue.replace(/\u200B/g, ""));
+    for (let k = 0; k < nodes.length; k++) {
+      const n = nodes[k];
+      if (n.nodeType === 3) { const t = n.nodeValue.replace(/\u200B/g, "").replace(/\u00A0/g, " "); if (t) parts.push(["", (literal ? t.replace(/[*_~`\\<&]/g, "\\$&") : t).replace(/\n/g, "<br>")]); continue; }   // 편집기가 넣는 특수 빈칸은 보통 빈칸으로
+      if (n.nodeType !== 1 || n.nodeName === "BR" || n.classList.contains("nb-check")) continue;
+      if (n.nodeName === "CODE") { const t = n.textContent.replace(/\u200B/g, "").replace(/\u00A0/g, " "); 
+        t.split("\n").forEach((x, i) => {   // 조각 안의 줄바꿈은 조각을 나눠 적는다
+          if (i) parts.push(["", "<br>"]);
+          if (x) { if (parts.at(-1)?.[0] === "`") parts.at(-1)[1] += x; else parts.push(["`", x]); }
+        });
+        continue;
+      }
+      let mark = WRAP[n.nodeName] || "";
+      if (inside.includes(mark)) mark = "";   // 굵게 안의 굵게는 한 번만 적는다
+      const kids = [...n.childNodes];
+      while (mark && nodes[k + 1] && WRAP[nodes[k + 1].nodeName] === mark) kids.push(...nodes[++k].childNodes);   // 이웃한 같은 서식은 안쪽까지 하나로 읽는다
+      const inner = inlineMd(kids, literal, [...inside, mark]);
+      if (!inner) continue;
+      const last = parts.at(-1);
+      if (mark && last && last[0] === mark) last[1] += inner; else parts.push([mark, inner]);
+    }
+    // 표시 안쪽 끝의 빈칸은 밖으로 뺀다: "**굵게 **"는 다른 마크다운 앱에서 굵게로 읽히지 않는다
+    // 표시 안쪽 끝의 빈칸은 밖으로 뺀다: "**굵게 **"는 굵게로 읽히지 않는다
+    const list = [];
+    for (const [mark, t] of parts) {
+      const m = mark && mark !== "`" && /^(\s*)([\s\S]*\S)(\s*)$/.exec(t);
+      if (!m) { list.push(["", mark === "`" ? fence(t) : t]); continue; }
+      if (m[1]) list.push(["", m[1]]);
+      list.push([mark, m[2]]);
+      if (m[3]) list.push(["", m[3]]);
+    }
+    const sign = /[\p{P}\p{S}]/u, free = (c) => !c || /\s/.test(c) || sign.test(c);
+    return list.map(([mark, t], i) => {
+      if (!mark) return t;
+      const prev = list[i - 1], next = list[i + 1];
+      const before = prev && (prev[0] ? "*" : [...prev[1]].at(-1)), after = next && (next[0] ? "*" : [...next[1]][0]);
+      // 표준 규칙(CommonMark 6.2): 문장부호로 끝나는 굵게 뒤에 글자가 바로 붙으면 닫히지 않는다. **"메모"**는 → <b>"메모"</b>는
+      const opens = !sign.test([...t][0]) || free(before), closes = !sign.test([...t].at(-1)) || free(after);
+      const crowded = mark !== "~~" && (before === "*" || after === "*" || /^\*|\*$/.test(t));   // 별표끼리 붙으면 어디서 끊기는지 알 수 없다
+      if (opens && closes && !crowded) return mark + t + mark;
+      if (mark === "*" && free(before) && free(after) && !t.includes("_")) return "_" + t + "_";
+      const tag = { "**": "b", "*": "i", "~~": "s" }[mark];
+      return `<${tag}>${t}</${tag}>`;
+    }).join("");
+  }
+  function shape(b) {   // 줄의 글자와 서식. 저장한 글을 다시 읽었을 때 같은지 견준다(빈칸의 서식은 보지 않는다)
+    const out = [b.dataset.t];
+    const walk = (n, marks) => {
+      if (n.nodeType === 3) { for (const c of n.nodeValue.replace(/\u200B/g, "").replace(/\u00A0/g, " ")) out.push(c.trim() ? marks + c : c); return; }
+      if (n.nodeType !== 1 || n.classList.contains("nb-check")) return;
+      const m = n.nodeName === "CODE" ? "`" : WRAP[n.nodeName] || "";
+      n.childNodes.forEach((c) => walk(c, marks.includes(m) ? marks : [...marks, m].sort().join("")));
+    };
+    b.childNodes.forEach((n) => walk(n, ""));
+    return out.join("\u0001");
+  }
+  // 블록을 줄로 적는다. 다른 마크다운 앱은 붙은 줄을 한 문단으로 읽으므로 블록 사이에 빈 줄을 둔다(목록끼리는 붙인다)
+  function raw() {
+    const all = blocks(), lines = [];
+    let before = null, blank = 0;
+    written().forEach((line, i) => {
+      if (all[i].dataset.t === "p" && !textOf(all[i]).trim()) { blank++; return; }
+      const tight = !blank && before && LISTS.has(before.dataset.t) && LISTS.has(all[i].dataset.t)
+        && !(level(all[i]) && !textOf(all[i]).trim());   // 빈 하위 항목의 "-"는 바로 윗줄을 제목으로 만드는 밑줄로 읽힌다
+      lines.push(...Array(before && !tight ? blank + 1 : blank).fill(""), line);
+      before = all[i]; blank = 0;
+    });
+    return [...lines, ...Array(blank).fill("")];
+  }
+  function written() {
+    const nums = numbers();
+    return blocks().map((b, i) => {
+      const t = b.dataset.t;
+      const pad = "    ".repeat(level(b));   // 4칸이면 "- "와 "1. " 어느 쪽 아래에서도 표준 마크다운의 하위 항목이다
+      if (t === "code") {   // 코드 안에 ```가 있으면 더 긴 울타리로 감싼다
+        const text = textOf(b), q = "`".repeat(Math.max(3, ...(text.match(/^`{3,}/gm) || []).map((x) => x.length + 1)));
+        return q + "\n" + text + "\n" + q;
+      }
+      if (t === "hr") return "---";
+      const line = (s) => {
+        if (t === "h1" || t === "h2") return (t === "h1" ? "# " : "## ") + s.replace(/(^|\s)(#+\s*)$/, "$1\\$2");   // 끝의 #은 닫는 기호로 읽힌다
+        if (t === "li") return pad + "- " + esc(s);
+        if (t === "ol") return pad + `${nums[i]}. ` + esc(s);
+        if (t === "todo") return pad + (b.hasAttribute("data-done") ? "- [x] " : "- [ ] ") + (s.trim() ? esc(s) : "<br>");   // 내용이 없으면 다른 앱이 할 일로 보지 않는다(GFM 5.3)
+        if (t === "quote") return "> " + esc(s);
+        return esc(s);
+      };
+      const easy = line(inlineMd(body(b)));
+      // 글자로 쓴 기호가 다른 앱이나 다시 열 때 서식으로 읽힐 수 있으면 \\를 붙인다. "5 * 3"처럼 하나뿐이면 그대로 둔다
+      let text = "", styled = false;
+      const look = (n) => { if (n.nodeType === 3) text += n.nodeValue; else if (n.nodeName !== "BR") { styled = true; if (n.nodeName !== "CODE") n.childNodes.forEach(look); } };
+      body(b).forEach(look);
+      const marks = (text.match(/[*_~]/g) || []).length;
+      const risky = /`|<[a-z/!?]|&#?\w+;/i.test(text) || marks > 1 || marks && styled;
+      return !risky && (!/[*_~`\\<&]/.test(easy) || shape(parse(easy)[0]) === shape(b)) ? easy : line(inlineMd(body(b), true));
+    });
+  }
+  function serialize() {
+    const lines = raw();
+    while (lines.length && lines[lines.length - 1] === "") lines.pop();
+    return lines.length ? lines.join("\n") + "\n" : "";
+  }
+
+  // ---------- 하위 항목 ----------
+  function numbers() {   // 번호 목록은 단마다 따로 센다. 하위 항목이 끼어도 상위 번호는 이어진다
+    const count = [];
+    return blocks().map((b) => {
+      const lv = level(b);
+      if (!LISTS.has(b.dataset.t)) { count.length = 0; return 0; }
+      count.length = Math.min(count.length, lv + 1);
+      count[lv] = b.dataset.t === "ol" ? (count[lv] || 0) + 1 : 0;
+      return count[lv];
+    });
+  }
+  function family(b) {   // 이 항목과 딸린 하위 항목
+    const out = [b];
+    for (let n = b.nextElementSibling; n && level(n) > level(b); n = n.nextElementSibling) out.push(n);
+    return out;
+  }
+  function shift(by) {   // 고른 항목들을 한 단 옮긴다. 옮길 수 없으면 그대로 둔다
+    const sel = getSelection();
+    if (!sel.rangeCount) return false;
+    const r = sel.getRangeAt(0);
+    const picked = blocks().filter((b) => r.intersectsNode(b));
+    if (!picked.length || !picked.every((b) => LISTS.has(b.dataset.t))) return false;
+    const move = [...new Set(picked.flatMap(family))];
+    const prev = picked[0].previousElementSibling;
+    if (by > 0 && (!prev || !LISTS.has(prev.dataset.t) || level(prev) < level(picked[0]) || move.some((b) => level(b) >= MAX_LEVEL))) return false;
+    if (by < 0 && !level(picked[0])) return false;
+    for (const b of move) setLevel(b, level(b) + by);
+    return true;
+  }
+
+  // ---------- 커서 ----------
+  function curBlock() {
+    const sel = getSelection();
+    if (!sel.rangeCount || !ed.contains(sel.anchorNode)) return null;
+    if (sel.anchorNode === ed) return blocks()[Math.min(sel.anchorOffset, blocks().length - 1)] || null;   // 구분선 옆처럼 줄과 줄 사이
+    let n = sel.anchorNode;
+    while (n && n !== ed && !(n.nodeType === 1 && n.classList.contains("nb"))) n = n.parentNode;
+    return n && n !== ed ? n : null;
+  }
+  function offsetOf(b, node, at) {   // 이 줄에서 몇 번째 글자인가
+    const r = document.createRange();
+    r.selectNodeContents(b);
+    r.setEnd(node, at);
+    return r.toString().replace(/\u200B/g, "").length;
+  }
+  function caretOffset(b) { const sel = getSelection(); return offsetOf(b, sel.anchorNode, sel.anchorOffset); }
+  function pointAt(b, offset) {
+    const walker = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    let left = offset, t;
+    while ((t = walker.nextNode())) {
+      if (t.parentElement && t.parentElement.closest(".nb-check")) continue;
+      const v = t.nodeValue, seen = v.replace(/\u200B/g, "").length;
+      if (left > seen) { left -= seen; continue; }
+      let i = 0;
+      for (let k = left; k > 0; i++) if (v[i] !== ZW) k--;
+      while (v[i] === ZW) i++;
+      return [t, i];
+    }
+    const br = body(b).find((n) => n.nodeName === "BR");
+    return [b, br ? [...b.childNodes].indexOf(br) : b.childNodes.length];
+  }
+  function place(b, offset) {
+    const sel = getSelection(), [node, at] = pointAt(b, offset);
+    sel.collapse(node, at);
+    // 직접 놓은 커서는 브라우저가 따라가지 않는다. 긴 메모에서도 커서 줄이 보이게 한다
+    const r = document.createRange();
+    r.setStart(node, at);
+    const c = r.getClientRects()[0] || b.getBoundingClientRect(), box = ed.getBoundingClientRect();
+    if (c.bottom + 6 > box.bottom) ed.scrollTop += c.bottom + 6 - box.bottom;   // 글자 위아래의 줄 여백(약 5px)까지
+    else if (c.top - 6 < box.top) ed.scrollTop -= box.top - c.top + 6;
+  }
+  function dropLeading(b, count) {   // 블록 앞에서 count글자(기호)를 지운다
+    let left = count;
+    for (const n of body(b)) {
+      if (left <= 0) break;
+      const w = document.createTreeWalker(n.nodeType === 3 ? n.parentNode : n, NodeFilter.SHOW_TEXT);
+      const texts = n.nodeType === 3 ? [n] : (() => { const a = []; let t; while ((t = w.nextNode())) a.push(t); return a; })();
+      for (const t of texts) {
+        if (left <= 0) break;
+        const v = t.nodeValue;
+        let i = 0;
+        while (i < v.length && (left > 0 || v[i] === ZW)) if (v[i++] !== ZW) left--;   // 보이지 않는 빈 글자는 세지 않는다
+        t.nodeValue = v.slice(i);
+      }
+    }
+  }
+
+  // ---------- 되돌리기 ----------
+  // 줄 나누기·서식·Tab은 블록을 직접 바꾸므로 브라우저의 되돌리기가 따라오지 못한다. 메모 전체를 한 장씩 기억해 되돌린다
+  const past = [];
+  let now = -1, typedAt = 0, traveling = false, composing = false;
+  function where() { const b = curBlock(); return b ? [blocks().indexOf(b), caretOffset(b)] : null; }
+  function remember(typing) {
+    const md = raw().join("\n"), t = performance.now();
+    if (past[now] && past[now].md === md) { past[now].at = where() || past[now].at; return; }
+    const join = typing && typedAt && t - typedAt < 800 && now > 0 && now === past.length - 1;   // 이어 치는 글은 한 번에 되돌린다
+    typedAt = typing ? t : 0;
+    if (!join) { past.length = ++now; if (now > 200) { past.shift(); now--; } }
+    past[now] = { md, at: where() };
+  }
+  function travel(by) {
+    if (!past[now + by]) return;
+    now += by;
+    typedAt = 0;
+    const { md, at } = past[now];
+    ed.replaceChildren(...parse(md));
+    const b = blocks()[at ? at[0] : 0] || blocks().at(-1);
+    place(b, at ? at[1] : 0);
+    clearTimeout(leaving); leaving = 0;
+    traveling = true;   // 되돌리는 동안의 변화는 새 기록이 아니다
+    afterChange();
+    traveling = false;
+  }
+
+  // ---------- 편집 ----------
+  function afterChange(typing) {
+    for (const n of [...ed.childNodes]) {   // 브라우저가 블록 밖에 만든 글자·덩어리는 문단으로 감싼다
+      if (n.nodeType === 1 && n.classList.contains("nb")) continue;
+      if (n.nodeType === 3 && !n.nodeValue.trim()) { n.remove(); continue; }
+      const b = makeBlock("p", "");
+      b.replaceChildren(n.nodeType === 1 && n.nodeName === "DIV" ? document.createTextNode(n.textContent) : n.cloneNode(true));
+      fill(b);
+      n.replaceWith(b);
+    }
+    // 서식 있는 글을 지우고 이어 쓰면 브라우저가 옛 글꼴을 <font>·<span>으로 남긴다. 껍데기만 벗긴다
+    // 코드 안의 굵게·기울임도 벗긴다. 마크다운은 코드 안에 서식을 담지 못해 다시 열면 사라진다
+    const husks = [...ed.querySelectorAll("font, span, code :is(b, strong, i, em, s, code), .nb[data-t='code'] :is(b, strong, i, em, s, code)")].filter((n) => !n.closest(".nb-check"));
+    if (husks.length && !composing) {   // 조합 중에 글자 자리를 옮기면 한글이 깨진다
+      const at = where();
+      husks.reverse().forEach((n) => n.replaceWith(...n.childNodes));
+      if (at) place(blocks()[at[0]], at[1]);
+    }
+    if (!blocks().length) ed.append(makeBlock("p", ""));
+    let room = 0;   // 바로 위 항목보다 한 단까지만 깊을 수 있다. 상위가 사라지면 하위가 따라 올라온다
+    for (const b of blocks()) {
+      const list = LISTS.has(b.dataset.t);
+      setLevel(b, list ? Math.min(level(b), room) : 0);
+      room = list ? level(b) + 1 : 0;
+    }
+    const nums = numbers();
+    for (const [i, b] of blocks().entries()) {
+      if (b.dataset.t === "ol") b.dataset.n = nums[i];
+      const chk = b.querySelector(":scope > .nb-check");
+      if (chk) chk.setAttribute("aria-checked", String(b.hasAttribute("data-done")));
+    }
+    const here = !composing && curBlock();
+    if (here && here.dataset.t !== "hr" && !here.textContent.includes(ZW) && !textOf(here)) { fill(here); place(here, 0); }   // 글자를 다 지운 줄도 지킨다
+    const all = blocks();
+    pane.classList.toggle("empty", all.length === 1 && all[0].dataset.t === "p" && !textOf(all[0]));
+    lookSoon();
+    if (loaded && !traveling) remember(typing === true);
+    schedule();
+  }
+  function shortcut(b, typedSpace) {
+    const off = caretOffset(b);
+    let before = textOf(b).slice(0, off).replace(/\u00A0/g, " ");
+    if (typedSpace) {   // 스페이스가 이미 들어간 뒤(입력기·자동 완성): "기호 + 스페이스"까지 지운다
+      if (!before.endsWith(" ")) return false;
+      before = before.slice(0, -1);
+    }
+    for (const [re, type] of SHORTCUTS) {
+      if (!re.test(before)) continue;
+      // 목록 안에서는 다른 목록으로만 바꾼다("- [ ] "를 그대로 쳐도 할 일이 된다)
+      if (b.dataset.t !== "p" && !(LISTS.has(b.dataset.t) && (LISTS.has(type) || type === "done"))) return false;
+      if (type === "ol" && parseInt(before, 10) !== 1) {   // "12. 25 크리스마스"의 숫자를 1로 바꾸지 않는다. 앞 번호를 이을 때만
+        const prev = b.previousElementSibling;
+        if (!prev || prev.dataset.t !== "ol" || Number(prev.dataset.n) + 1 !== parseInt(before, 10)) return false;
+        setLevel(b, level(prev));
+      }
+      dropLeading(b, off);
+      if (type === "code") b.replaceChildren(document.createTextNode(textOf(b)));   // 코드 안에는 서식이 없다
+      setType(b, type);
+      if (type === "hr") {
+        const next = makeBlock("p", "");
+        b.after(next);
+        place(next, 0);
+      } else { fill(b); place(b, 0); }
+      return true;
+    }
+    return false;
+  }
+  function insertRaw(b, str) {   // 줄 안에 글자 그대로(줄바꿈 포함) 넣는다
+    const sel = getSelection();
+    if (!sel.isCollapsed) sel.deleteFromDocument();
+    const at = caretOffset(b), r = sel.getRangeAt(0);
+    r.insertNode(document.createTextNode(str));
+    b.normalize();
+    fill(b);
+    place(b, at + str.length);
+  }
+  function tidy(b) {   // 글이 생긴 줄의 빈 글자를 걷는다. 화살표가 한 번 헛도는 일이 없게. 서식 바로 뒤의 것은 커서 자리라 둔다
+    if (!textOf(b) || !getSelection().isCollapsed) return;
+    const extra = body(b).filter((n) => n.nodeType === 3 && n.nodeValue.includes(ZW)
+      && !(n.previousSibling && n.previousSibling.nodeType === 1 && !n.previousSibling.classList.contains("nb-check")));
+    if (!extra.length) return;
+    const at = caretOffset(b);
+    for (const n of extra) n.nodeValue = n.nodeValue.replace(/\u200B/g, "");
+    place(b, at);
+  }
+  function merge(a, b) {   // b의 글을 a 끝에 잇는다. 커서는 이은 자리에
+    const at = textOf(a).length;
+    if (a.dataset.t === "code") a.append(document.createTextNode(textOf(b)));
+    else if (b.dataset.t === "code") a.append(document.createTextNode(textOf(b)));
+    else a.append(...body(b));
+    b.remove();
+    prune(a); fill(a); place(a, at);
+  }
+  function deleteSelection() {   // 여러 줄에 걸친 선택을 지우고 앞뒤를 한 줄로 잇는다. 한 줄 안의 선택이면 false
+    const sel = getSelection();
+    if (!sel.rangeCount || sel.isCollapsed) return false;
+    const r = sel.getRangeAt(0);
+    const hit = blocks().filter((b) => r.intersectsNode(b));
+    if (hit.length > 1 && r.endContainer === hit.at(-1) && r.endOffset === 0) hit.pop();   // 세 번 눌러 고른 한 줄은 다음 줄 머리에서 끝난다
+    const a = hit[0], z = hit.at(-1);
+    if (!a || a === z && a.contains(r.startContainer) && a.contains(r.endContainer)) return false;
+    const from = a.contains(r.startContainer) ? offsetOf(a, r.startContainer, r.startOffset) : 0;
+    const to = z.contains(r.endContainer) ? offsetOf(z, r.endContainer, r.endOffset) : textOf(z).length;
+    const clear = (b, x, y) => { const c = document.createRange(); c.setStart(...pointAt(b, x)); c.setEnd(...pointAt(b, y)); c.deleteContents(); };
+    if (a === z) clear(a, from, to);
+    else {
+      clear(z, 0, to);
+      clear(a, from, textOf(a).length);
+      for (const b of hit.slice(1, -1)) b.remove();
+      if (a.dataset.t === "hr") setType(a, "p");
+      if (z.dataset.t === "hr") z.remove(); else merge(a, z);
+    }
+    if (!from && !textOf(a)) { setType(a, "p"); setLevel(a, 0); }   // 통째로 지웠으면 서식도 남기지 않는다
+    prune(a); fill(a); place(a, from);
+    return true;
+  }
+  function enter(soft) {
+    if (!deleteSelection() && !getSelection().isCollapsed) getSelection().deleteFromDocument();
+    const b = curBlock();
+    if (!b) return;
+    const t = b.dataset.t, text = textOf(b), at = caretOffset(b);
+    if (t === "hr") { const n = makeBlock("p", ""); b.after(n); place(n, 0); return; }
+    if (t === "code") {
+      if (soft || text && !(text.endsWith("\n") && at === text.length)) { insertRaw(b, "\n"); return; }
+      if (!text) { setType(b, "p"); fill(b); place(b, 0); return; }
+      dropTrailingNewline(b);   // 코드 끝 빈 줄에서 Enter: 코드 블록을 빠져나온다
+      const out = makeBlock("p", ""); b.after(out); place(out, 0);
+      return;
+    }
+    if (soft && KEEP.has(t)) {
+      const node = getSelection().anchorNode, c = (node.nodeType === 1 ? node : node.parentElement).closest("code");
+      if (c) {   // 코드 조각 한가운데면 조각을 둘로 나누고 그 사이에서 줄을 바꾼다
+        const r = document.createRange();
+        r.setStart(node, getSelection().anchorOffset); r.setEnd(c, c.childNodes.length);
+        const rest = document.createElement("code");
+        rest.append(r.extractContents());
+        c.after(document.createTextNode("\n"), rest);
+        prune(b); fill(b); place(b, at + 1);
+      } else insertRaw(b, "\n");
+      return;
+    }
+    if (t === "p" && at === text.length && /^(---|\*\*\*|```\w*|₩₩₩)$/.test(text) && shortcut(b)) return;   // 스페이스 대신 Enter를 쳐도 된다
+    if (!text && level(b)) { shift(-1); return; }                        // 빈 하위 항목: 한 단씩 올라온다
+    if (!text && t !== "p") { setType(b, "p"); fill(b); place(b, 0); return; }   // 빈 목록·제목: 보통 줄로
+    const same = KEEP.has(t) ? t : "p";
+    if (at === 0 && text) {   // 줄 맨 앞: 위에 빈 줄을 넣는다. 제목과 끝냄 표시는 글을 따라간다
+      b.before(makeBlock(same, "", level(b)));
+      place(b, 0);
+      return;
+    }
+    const child = b.nextElementSibling;
+    const inside = at === text.length && child && level(child) > level(b);   // 하위가 딸린 항목의 끝: 첫 하위 항목을 만든다
+    const next = inside ? makeBlock(child.dataset.t, "", level(child)) : makeBlock(same, "", level(b));
+    const r = document.createRange();
+    r.setStart(getSelection().anchorNode, getSelection().anchorOffset);
+    r.setEnd(b, b.childNodes.length);
+    next.append(...[...r.extractContents().childNodes].filter((n) => !(n.nodeType === 1 && n.classList.contains("nb-check"))));
+    for (const x of [b, next]) { prune(x); fill(x); }
+    b.after(next);
+    place(next, 0);
+  }
+  function tab(b, back) {
+    const r = getSelection().getRangeAt(0);
+    const picked = blocks().filter((x) => r.intersectsNode(x));
+    if (picked.every((x) => LISTS.has(x.dataset.t))) return shift(back ? -1 : 1);
+    if (back || picked.length > 1) return false;
+    if (b.dataset.t === "code") { insertRaw(b, "    "); return true; }
+    const prev = b.previousElementSibling;
+    if (b.dataset.t !== "p" || !prev || !LISTS.has(prev.dataset.t)) return false;
+    const at = caretOffset(b);   // 목록 바로 아래 보통 줄: 그 항목의 하위로 들어간다
+    setType(b, prev.dataset.t);
+    setLevel(b, Math.min(level(prev) + 1, MAX_LEVEL));
+    place(b, at);
+    return true;
+  }
+  function inline() {
+    const sel = getSelection();
+    const node = sel.anchorNode;
+    if (!sel.isCollapsed || !node || node.nodeType !== 3 || !ed.contains(node)) return false;
+    if (node.parentElement.closest("code, .nb[data-t='code']")) return false;
+    const before = node.nodeValue.slice(0, sel.anchorOffset);
+    for (const [re, tag] of INLINE) {
+      const m = re.exec(before);
+      if (!m) continue;
+      const whole = m[0].slice(m[0].length - (m[1].length + (tag === "b" || tag === "s" ? 4 : 2)));
+      const start = sel.anchorOffset - whole.length;
+      const after = node.splitText(sel.anchorOffset);
+      node.nodeValue = node.nodeValue.slice(0, start);
+      const el = document.createElement(tag);
+      el.textContent = m[1];
+      const tail = document.createTextNode(ZW);
+      after.before(el, tail);
+      const r = document.createRange();
+      r.setStart(tail, 1); r.collapse(true);
+      sel.removeAllRanges(); sel.addRange(r);
+      return true;
+    }
+    return false;
+  }
+
+  function boldFromHere() {   // 이어 칠 글의 굵게를 켜고 끈다. 브라우저의 '다음 글자 서식'은 한글 입력기가 따르지 않아 자리를 직접 만든다
+    const sel = getSelection(), node = sel.anchorNode, at = sel.anchorOffset;
+    const b = (node.nodeType === 1 ? node : node.parentElement).closest("b, strong");
+    const spot = document.createTextNode(ZW), r = document.createRange();
+    if (b && ed.contains(b)) {
+      r.setStart(node, at); r.setEnd(b, b.childNodes.length);
+      const rest = document.createElement("b");
+      rest.append(r.extractContents());
+      b.after(spot);
+      if (rest.textContent.replace(/\u200B/g, "")) spot.after(rest);
+      if (!b.textContent.replace(/\u200B/g, "")) b.remove();
+    } else {
+      const bold = document.createElement("b");
+      bold.append(spot);
+      r.setStart(node, at);
+      r.insertNode(bold);
+    }
+    sel.collapse(spot, 1);
+  }
+  function toggleBold() {   // ⌘B: 고른 글을 굵게, 이미 굵으면 푼다. 고른 글이 없으면 이어 치는 글부터
+    const sel = getSelection();
+    if (!sel.rangeCount) return;
+    // 제목은 이미 굵고 코드는 글자 그대로라 건너뛴다
+    const picked = blocks().filter((b) => sel.getRangeAt(0).intersectsNode(b) && !["h1", "h2", "code", "hr"].includes(b.dataset.t));
+    if (!picked.length) return;
+    if (sel.isCollapsed) { boldFromHere(); return; }
+    if (picked.length === 1 && picked[0] === curBlock() && picked[0].contains(sel.focusNode)) { document.execCommand("bold"); return; }
+    const whole = sel.getRangeAt(0).cloneRange();
+    const parts = picked.map((b) => {   // 줄마다 나눠 처리해야 제목이 섞인 선택에서도 제목을 건드리지 않는다
+      const r = document.createRange();
+      r.selectNodeContents(b);
+      const chk = b.querySelector(":scope > .nb-check");
+      if (chk) r.setStartAfter(chk);
+      if (whole.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(whole.startContainer, whole.startOffset);
+      if (whole.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(whole.endContainer, whole.endOffset);
+      return r;
+    }).filter((r) => r.toString().trim());
+    const use = (r) => { sel.removeAllRanges(); sel.addRange(r); };
+    const on = parts.map((r) => { use(r); return document.queryCommandState("bold"); });
+    const want = !on.every(Boolean);   // 하나라도 안 굵으면 모두 굵게
+    parts.forEach((r, i) => { if (on[i] !== want) { use(r); document.execCommand("bold"); } });
+    const first = blocks().indexOf(picked[0]), last = blocks().indexOf(picked.at(-1));
+    const r = document.createRange();   // 고른 범위를 다시 보여 준다
+    r.setStart(parts.length ? parts[0].startContainer : blocks()[first], parts.length ? parts[0].startOffset : 0);
+    const end = parts.at(-1); if (end) r.setEnd(end.endContainer, end.endOffset); else r.setEnd(blocks()[last], blocks()[last].childNodes.length);
+    use(r);
+  }
+  ed.addEventListener("keydown", (e) => {
+    const b = curBlock();
+    if (past[now] && b) past[now].at = where();   // 되돌리면 고치기 직전 자리로
+    const cmd = e.metaKey || e.ctrlKey && !/Mac/.test(navigator.platform);
+    if (cmd && !e.altKey && e.code === "KeyZ") { e.preventDefault(); travel(e.shiftKey ? 1 : -1); return; }
+    if (e.code === "KeyB" && cmd && !e.shiftKey && !e.altKey) {   // 한글 자판에서도 같은 키
+      e.preventDefault();
+      toggleBold();
+      afterChange();
+      return;
+    }
+    if (e.key === "Tab" && b && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // 쓰다가 커서가 메모 밖으로 나가지 않게 한다. 키보드로 나가는 길은 목록 밖의 Shift+Tab(머리줄 버튼)과 Esc
+      if (e.shiftKey && !LISTS.has(b.dataset.t) && getSelection().isCollapsed) return;
+      e.preventDefault();
+      if (tab(b, e.shiftKey)) afterChange();
+      return;
+    }
+    if (e.isComposing || e.keyCode === 229) return;   // 한글 조합 중에는 손대지 않는다
+    if (!b) return;
+    if (e.key !== " ") tidy(b);
+    if (e.key === " " && !e.metaKey && !e.ctrlKey && !e.altKey && getSelection().isCollapsed) {
+      if (shortcut(b)) { e.preventDefault(); afterChange(); }
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (!e.metaKey) { enter(e.shiftKey); afterChange(); }
+      return;
+    }
+    if (e.key === "Backspace" && getSelection().isCollapsed && caretOffset(b) === 0) {
+      const prev = b.previousElementSibling;
+      if (level(b)) { e.preventDefault(); shift(-1); afterChange(); return; }   // 하위 항목은 먼저 한 단 올라온다
+      if (b.dataset.t !== "p") { e.preventDefault(); setType(b, "p"); fill(b); place(b, 0); afterChange(); return; }   // 노션처럼 서식만 먼저 푼다
+      if (prev && prev.dataset.t === "hr") { e.preventDefault(); prev.remove(); afterChange(); return; }
+      e.preventDefault();   // 브라우저 기본 동작은 블록 구조를 흐트러뜨린다
+      if (!prev) return;    // 첫 줄 앞에서는 지울 것이 없다
+      if (prev.dataset.t === "p" && !textOf(prev)) { prev.remove(); place(b, 0); }
+      else merge(prev, b);
+      afterChange();
+    }
+  });
+  ed.addEventListener("beforeinput", (e) => {
+    const type = e.inputType;
+    if (type === "historyUndo" || type === "historyRedo") { e.preventDefault(); travel(type === "historyUndo" ? -1 : 1); return; }
+    if (type === "insertParagraph" || type === "insertLineBreak") {   // 받아쓰기처럼 키 없이 오는 줄바꿈
+      e.preventDefault(); enter(type === "insertLineBreak"); afterChange(); return;
+    }
+    if (type.startsWith("delete")) {
+      if (deleteSelection()) { e.preventDefault(); afterChange(); return; }
+      const b = curBlock(), next = b && b.nextElementSibling;
+      if (!/Forward$/.test(type) || !b || !getSelection().isCollapsed || caretOffset(b) !== textOf(b).length) return;
+      e.preventDefault();   // 줄 끝에서 앞으로 지우기: 다음 줄을 끌어올린다
+      if (b.dataset.t === "hr") {   // 구분선에 커서가 있으면 구분선만 지운다
+        if (next) { b.remove(); place(next, 0); } else { setType(b, "p"); fill(b); place(b, 0); }
+        afterChange();
+        return;
+      }
+      if (!next) return;
+      if (next.dataset.t === "hr") next.remove();
+      else if (b.dataset.t === "p" && !textOf(b)) { b.remove(); place(next, 0); }
+      else if (b.dataset.t !== "code" && next.dataset.t !== "code") merge(b, next);
+      afterChange();
+    } else if (type === "insertText" && !e.isComposing && deleteSelection()) {   // 여러 줄을 고르고 글자를 치면 그 자리를 대신한다
+      e.preventDefault();
+      document.execCommand("insertText", false, e.data || "");
+    }
+  });
+  function dropTrailingNewline(b) {
+    const texts = body(b).filter((n) => n.nodeType === 3);
+    const last = texts.filter((n) => n.nodeValue).at(-1);
+    if (last) last.nodeValue = last.nodeValue.replace(/\n$/, "");
+    fill(b);
+  }
+  ed.addEventListener("input", (e) => {
+    if (!e.isComposing && e.inputType === "insertText") {
+      const b = curBlock();
+      const was = b && b.dataset.t;
+      if (b && /[ \u00A0]$/.test(e.data || "") && shortcut(b, true)) { afterChange(); return; }
+      if (was !== "code" && /[*`~_]/.test(e.data || "") && inline()) { afterChange(); return; }
+    }
+    afterChange(true);
+  });
+  // Mac 한글 입력기는 스페이스와 기호까지 조합으로 넣기도 한다(insertFromComposition, 실제 앱 실측 2026-12-15).
+  // 그때는 input이 아니라 조합이 끝난 자리에서 "기호 + 스페이스"와 **굵게**를 알아본다
+  ed.addEventListener("compositionstart", () => { composing = true; if (deleteSelection()) afterChange(); });
+  ed.addEventListener("compositionend", (e) => {
+    composing = false;
+    const b = curBlock(), data = e.data || "";
+    if (b && getSelection().isCollapsed) {
+      if (/[ \u00A0]$/.test(data) && shortcut(b, true)) { afterChange(); return; }
+      if (b.dataset.t !== "code" && /[*`~_]$/.test(data) && inline()) { afterChange(); return; }
+    }
+    afterChange(true);
+  });
+  ed.addEventListener("mousedown", (e) => {   // 할 일 원: 누르면 끝냄 표시. 커서는 옮기지 않는다
+    const chk = e.target.closest && e.target.closest(".nb-check");
+    if (!chk) return;
+    e.preventDefault();
+    if (past[now]) past[now].at = where() || past[now].at;
+    chk.parentElement.toggleAttribute("data-done");
+    afterChange();
+  });
+  ed.addEventListener("paste", (e) => {   // 붙여 넣기는 글자만. 여러 줄이면 줄마다 블록으로 받는다
+    const text = e.clipboardData && e.clipboardData.getData("text/plain");
+    if (text == null) return;
+    e.preventDefault();
+    if (!deleteSelection() && !getSelection().isCollapsed) getSelection().deleteFromDocument();
+    const b = curBlock() || blocks().at(-1);
+    if (b.dataset.t === "code") { insertRaw(b, text.replace(/\r\n?/g, "\n")); afterChange(); return; }   // 코드 안에는 줄바꿈까지 그대로
+    const added = parse(text.replace(/\r?\n$/, ""));
+    if (added.length === 1 && (added[0].dataset.t === "p" || textOf(b) || b.dataset.t !== "p")) { document.execCommand("insertText", false, text.replace(/\r?\n$/, "")); return; }
+    if (b && !textOf(b) && b.dataset.t === "p") b.replaceWith(...added); else if (b) b.after(...added); else ed.append(...added);
+    const last = added.at(-1);
+    if (last) place(last, textOf(last).length);
+    afterChange();
+  });
+
+  // ---------- 다음 할 일 한 줄 ----------
+  // 창 맨 위 ro 자리에 안 끝낸 첫 할 일을 보인다. 이미 화면에 보이면 같은 글을 두 번 보이지 않고 ro로 둔다. 커서는 옮기지 않는다
+  const nextLine = document.getElementById("noteNext"), brand = document.getElementById("notesBrand");
+  nextLine.querySelector(".nb-dot").innerHTML = CHECK;
+  let shown = null, leaving = 0, looking = 0;
+  const open = (b) => b.dataset.t === "todo" && !b.hasAttribute("data-done") && textOf(b).trim();
+  function nextTodo() {   // 하위 할 일이 남아 있으면 그 안의 첫 일(짐 싸기 → 충전기)
+    let b = blocks().find(open);
+    for (let child; b && (child = family(b).slice(1).find(open));) b = child;
+    return b || null;
+  }
+  function look() {
+    looking = 0;
+    if (leaving || bubble.classList.contains("hidden") || !pane.classList.contains("active")) return;
+    let b = loaded ? nextTodo() : null;
+    if (b) {
+      const row = b.querySelector(":scope > .nb-check").getBoundingClientRect(), box = ed.getBoundingClientRect();
+      if (row.bottom > box.top + 4 && row.top < box.bottom - 4) b = null;
+    }
+    const text = b ? textOf(b).replace(/\s+/g, " ").trim() : "";
+    if (b && (b !== shown || nextLine.hidden)) { nextLine.classList.remove("in"); void nextLine.offsetWidth; nextLine.classList.add("in"); }
+    shown = b;
+    nextLine.setAttribute("aria-checked", "false");
+    if (b && nextLine.lastElementChild.textContent !== text) nextLine.lastElementChild.textContent = text;
+    nextLine.hidden = !b;
+    brand.hidden = !!b;
+  }
+  function lookSoon() { if (!looking) looking = requestAnimationFrame(look); }
+  ed.addEventListener("scroll", lookSoon, { passive: true });
+  nextLine.addEventListener("mousedown", (e) => e.preventDefault());   // 쓰던 자리의 커서를 지킨다
+  nextLine.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (leaving || !shown || !shown.isConnected) return;
+    if (past[now]) past[now].at = where() || past[now].at;
+    shown.setAttribute("data-done", "");
+    nextLine.setAttribute("aria-checked", "true");
+    leaving = setTimeout(() => { leaving = 0; look(); }, 450);   // 끝냄 표시를 보여 준 뒤 다음 일로. 저장은 바로 한다
+    afterChange();
+  });
+
+  // ---------- 저장 ----------
+  // 치는 동안 0.15초마다 저장한다. 한 번에 하나씩만 보내고, 실패하면 될 때까지 다시 한다. 저장이 안 되는 동안에는 칩 자리에 알린다
+  const state = document.getElementById("noteState"), hints = document.getElementById("noteHints");
+  const WHY = { link: "The note file is a link. ro can't open it.", read: "ro can't read the note file.", long: "The note is too long for ro.",
+                write: "Not saved yet. Trying again.", gone: "Not saved yet. Trying again." };
+  let rev = null, sending = false, reading = false, waiting = false, tries = 0, sentAt = -1e9, seat = null;
+  function tell(why) {
+    state.textContent = why ? WHY[why] || WHY.gone : "";
+    state.hidden = !why;
+    hints.hidden = !!why;
+  }
+  function schedule() {
+    if (loaded && !timer) timer = setTimeout(flush, performance.now() - sentAt > 500 ? 0 : 150);   // 쉬다가 친 첫 글자는 바로
+  }
+  async function flush() {
+    clearTimeout(timer); timer = 0;
+    if (!loaded || sending) return;
+    const text = serialize();
+    if (text === saved) { if (tries) { tries = 0; tell(""); } return; }
+    sending = true; sentAt = performance.now();
+    let r = null;
+    try { r = await apiPost("/api/notes", { op: "set", text, base: rev }); } catch (e) { r = null; }
+    sending = false;
+    if (r && r.ok) {
+      rev = r.rev; saved = text; tries = 0; tell("");
+      if (typeof r.text === "string") {   // 다른 앱이 그사이 고쳤다: 합친 글을 보여 준다. 그새 더 친 글이 있으면 다음 저장에서 합친다
+        if (serialize() === text && !composing) render(r.text); else { rev = r.was || rev; }
+      }
+      if (serialize() !== saved) schedule();
+      return;
+    }
+    tell(r && r.why ? r.why : "gone");
+    timer = setTimeout(flush, Math.min(8000, 500 * 2 ** tries++));
+  }
+  function settled() { return loaded && !sending && serialize() === saved; }
+  window.saveNoteNow = async () => {   // 앱이 꺼지기 직전 호스트가 부른다
+    for (const until = performance.now() + 700; loaded && !settled() && performance.now() < until;) { await flush(); await new Promise((ok) => setTimeout(ok, 15)); }
+  };
+  function leave() {   // 창이 사라질 때: 화면이 없어져도 요청은 끝까지 간다
+    if (!loaded) return;
+    const text = serialize();
+    if (text === saved) return;
+    try {
+      fetch("/api/notes", { method: "POST", keepalive: text.length < 20000, headers: { "Content-Type": "application/json", "X-Ro-Token": TOKEN },
+                            body: JSON.stringify({ op: "set", text, base: rev }) });
+    } catch (e) { /* 마지막 시도라 더 할 수 있는 것이 없다 */ }
+  }
+  function render(text) {
+    const at = where();
+    ed.replaceChildren(...parse(text).filter((b, i, all) => !(i === all.length - 1 && b.dataset.t === "p" && !textOf(b) && all.length > 1)));
+    saved = text;
+    afterChange();
+    if (document.activeElement === ed) { const b = at && blocks()[at[0]]; if (b) place(b, Math.min(at[1], textOf(b).length)); else focusEnd(); }
+  }
+  async function load() {   // 처음, 그리고 창을 열 때마다. 다른 앱에서 고쳤으면 새로 읽는다
+    if (reading || sending || loaded && serialize() !== saved) return;   // 아직 못 보낸 글이 있으면 저장이 먼저다(그때 합쳐진다)
+    let r = null;
+    reading = true;
+    try { r = await apiPost("/api/notes", { op: "get", rev: loaded ? rev : null }); } catch (e) { r = null; }
+    reading = false;
+    if (!r || !r.ok) {
+      if (loaded && !(r && r.why)) return;
+      loaded = false;                  // 못 읽으면 쓰지도, 받아 적지도 않는다. 사라질 글을 쓰게 하지 않는다
+      ed.contentEditable = "false";
+      tell(r && r.why || "read");
+      return;
+    }
+    if (r.same || loaded && serialize() !== saved) return;
+    const first = !loaded;
+    ed.contentEditable = "true"; tell("");
+    rev = r.rev;
+    if (first) {   // 실수로 크게 지운 채 껐다 켰으면 ⌘Z로 지우기 전 글에 갈 수 있다. 그 밖에는 ⌘Z를 여러 번 눌러도 옛 글로 건너뛰지 않는다
+      past.length = 0; now = -1;
+      const last = (r.past || []).at(-1);
+      if (last && r.text.trim().length < last.trim().length * 0.6) { past.push({ md: last.replace(/\n$/, ""), at: null }); now = 0; }
+    }
+    loaded = true;
+    render(r.text);
+    if (waiting) focusEnd();   // 다 읽기 전에 창이 열렸으면 이제 커서를 놓는다
+  }
+  function focusEnd() {   // 열면 쓰던 자리로. 처음이면 글 끝으로
+    const last = blocks().at(-1);
+    waiting = !loaded;
+    lookSoon();
+    if (!last || !loaded || !pane.classList.contains("active") || bubble.classList.contains("hidden")) return;
+    ed.focus({ preventScroll: true });
+    const b = seat && blocks()[seat[0]];
+    if (b && seat[1] <= textOf(b).length) place(b, seat[1]); else place(last, textOf(last).length);
+  }
+  ed.addEventListener("blur", () => { seat = where() || seat; flush(); });
+  window.addEventListener("pagehide", leave);
+  ed.append(makeBlock("p", ""));
+  pane.classList.add("empty");
+  load();
+  return { flush, focusEnd, serialize, parse, load, settled };
+})();
+
+/* ===== 옷장: 상태창의 두 번째 페이지(시안 2026-12-14) =====
+   같은 창이 옷장으로 넘어가고, 바로 아래 ro가 거울이 된다. 입어 보기는 옷장을 떠나면(뒤로·닫기·Esc) 풀린다.
+   가진 것만 저장되고, 결제는 브라우저에서 끝나며 펫이 키를 받아 오면 결제 전에 입어 보던 것을 입힌다 */
+const paneWardrobe = document.getElementById("paneWardrobe");
+const W = { worn: null, owned: new Set(), open: false, price: "", waiting: false, notice: "", pendingWear: null };
+const WARD_NAMES = { none: "As is", hat: "Santa hat", scarf: "Scarf", rudolph: "Rudolph" };
+const WARD_CHECK = '<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>';
+const paneNotes = document.getElementById("paneNotes");
+const PAGES = { notes: paneNotes, look: paneSettings, wardrobe: paneWardrobe };
+/* 상태창 세 페이지: 메모(첫 페이지)·꾸미기·옷장. 꾸미기와 옷장은 메모 머리줄의 아이콘으로 열고 뒤로로 메모에 돌아온다 */
+function setPage(page) {
+  if (!PAGES[page]) page = "notes";
+  if (page !== "wardrobe" && bubble.dataset.page === "wardrobe") leaveWardrobe();
+  if (page !== "notes") RoNote.flush();
+  bubble.dataset.page = page;
+  for (const [name, pane] of Object.entries(PAGES)) {
+    pane.classList.toggle("active", name === page);
+    pane.inert = name !== page;   // 보이지 않는 페이지에는 키보드가 들어가지 않는다
+  }
+  if (document.body.classList.contains("under-bar")) { kickNativeGlass(); reportHit(); }   // 옷장에서만 ro가 나온다
+}
+function leaveWardrobe() {
+  const saved = costumeSaved === "none" ? null : costumeSaved;
+  if (W.worn !== saved && !(W.worn && W.owned.has(W.worn))) window.costumePreviewEnd();
+  W.worn = saved; W.notice = "";
+  renderWardrobe();
+}
+async function openWardrobe() {
+  if (paneConsent.classList.contains("active")) return;   // 첫 실행 질문에 답하기 전에는 옷장을 열지 않는다
+  const fromKeys = bubble.contains(document.activeElement);
+  W.worn = costumeSaved === "none" ? null : costumeSaved;
+  if (bubble.classList.contains("hidden")) setBubbleOpen(true);
+  setPage("wardrobe");
+  renderWardrobe();
+  if (fromKeys) (paneWardrobe.querySelector('.obj[aria-pressed="true"]') || paneWardrobe.querySelector(".obj")).focus();
+  await loadCostumeState();
+  renderWardrobe();
+  if (W.waiting) watchOwned();   // 결제를 시작하고 다시 열었을 때도 이어서 본다
+}
+window.openWardrobeFromHost = () => { openWardrobe(); };
+async function loadCostumeState() {
+  let st = null;
+  try { st = await apiPost("/api/costume/state", {}); } catch (e) { return false; }
+  if (!st || !st.ok || !Array.isArray(st.owned)) return false;
+  const was = W.owned.size;
+  W.owned = new Set(st.owned); W.open = !!st.open; W.price = typeof st.price === "string" ? st.price : ""; W.waiting = !!st.pending;
+  return W.owned.size !== was;
+}
+function wardWear(id) {
+  W.worn = id; W.notice = "";
+  window.setCostume(id || "none", !id || W.owned.has(id));   // 가진 것만 저장, 나머지는 입어 보기
+  renderWardrobe();
+}
+let wardWatch = null;
+async function wardKeep() {
+  let r = null;
+  try { r = await apiPost("/api/costume/buy", {}); } catch (e) {}
+  if (r && r.ok && r.owned) { await reloadOwned(); return; }
+  if (!(r && r.ok && typeof r.url === "string")) { W.notice = (r && r.error) || "Could not start buying."; renderWardrobe(); return; }
+  W.pendingWear = W.worn;
+  if (isNativeHost) notifyHost({ type: "costume", action: "open", url: r.url }); else window.open(r.url, "_blank", "noopener");
+  W.waiting = true; W.notice = ""; renderWardrobe();
+  watchOwned();
+}
+/* 결제가 끝나면 펫 서버가 키를 받아 온다. 페이지는 5초마다 10분 동안 본다(서버는 2시간 동안 확인한다) */
+function watchOwned() {
+  clearInterval(wardWatch);
+  const until = Date.now() + 10 * 60 * 1000;
+  wardWatch = setInterval(async () => {
+    if (Date.now() > until) { clearInterval(wardWatch); return; }
+    if (await reloadOwned()) clearInterval(wardWatch);
+  }, 5000);
+}
+async function reloadOwned() {
+  if (!(await loadCostumeState())) { renderWardrobe(); return false; }
+  W.notice = "";
+  // 결제 전에 입어 보던 것을 그대로 입힌다. 브라우저로 가며 상태창이 닫혀 입어 보기가 풀렸어도 산 것은 바로 입는다
+  const want = [W.worn, W.pendingWear].find((k) => k && W.owned.has(k));
+  if (want) { W.worn = want; window.setCostume(want, true); }
+  W.pendingWear = null;
+  renderWardrobe();
+  return true;
+}
+function renderWardrobe() {
+  paneWardrobe.querySelectorAll(".obj").forEach((b) => {
+    const k = b.dataset.k, on = (k === "none" && !W.worn) || W.worn === k, mine = k !== "none" && W.open && W.owned.has(k);
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-label", WARD_NAMES[k] + (mine ? ", yours" : ""));
+    const badge = b.querySelector(".own");
+    if (mine && !badge) b.insertAdjacentHTML("beforeend", `<span class="own" aria-hidden="true">${WARD_CHECK}</span>`);
+    if (!mine && badge) badge.remove();
+  });
+  const owned = !!W.worn && W.owned.has(W.worn), trying = !!W.worn && !owned;
+  const allMine = ["hat", "scarf", "rudolph"].every((k) => W.owned.has(k));
+  paneWardrobe.querySelectorAll(".ward-sub [data-s]").forEach((el) => {
+    el.classList.toggle("on", el.dataset.s === (!W.worn ? "pick" : owned ? "wear" : "try"));
+  });
+  /* 결제 조건은 누르기 전에 보인다(원칙 4). 기간 한정·남은 수량 같은 말은 쓰지 않는다 */
+  const fact = W.notice || (W.waiting ? "Finish in your browser. ro picks it up by itself."
+    : W.open ? (allMine ? "" : "One-time. All three, on this Mac. No account.") : (trying ? "Keeping costumes isn't open yet." : ""));
+  const factEl = document.getElementById("wardFact");
+  if (factEl.textContent !== fact) factEl.textContent = fact;
+  const keep = document.getElementById("wardKeep");
+  keep.hidden = !(trying && W.open && W.price && !W.waiting);
+  const label = `Get all 3 · ${W.price}`;
+  if (!keep.hidden && keep.dataset.label !== label) { keep.dataset.label = label; keep.textContent = label; }
+  paneWardrobe.querySelector(".ward-btns").classList.toggle("off", !W.worn);
+}
+paneWardrobe.querySelectorAll(".obj").forEach((b) => b.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const k = b.dataset.k;
+  wardWear(k === "none" || W.worn === k ? null : k);   // 한 번 누르면 입고, 다시 누르면 벗는다
+}));
+document.getElementById("wardOff").addEventListener("click", (e) => { e.stopPropagation(); wardWear(null); });
+document.getElementById("wardKeep").addEventListener("click", (e) => { e.stopPropagation(); wardKeep(); });
+document.getElementById("wardrobeBtn").addEventListener("click", (e) => { e.stopPropagation(); openWardrobe(); });
+document.getElementById("lookBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const fromKeys = bubble.contains(document.activeElement);
+  setPage("look");
+  if (fromKeys) (paneSettings.querySelector(".opt-btn.active") || paneSettings.querySelector("button")).focus();
+});
+document.getElementById("pageBack").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const fromKeys = bubble.contains(document.activeElement);
+  const was = bubble.dataset.page;
+  setPage("notes");
+  if (fromKeys) document.getElementById(was === "wardrobe" ? "wardrobeBtn" : "lookBtn").focus();
+});
+setPage("notes");
+renderWardrobe();
+
 document.querySelectorAll(".mat-opt").forEach(btn => {
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
+    if (materialMode !== btn.dataset.mat) answerWithBody("blink");
     materialMode = btn.dataset.mat;
     updateMaterialUI();
     savePrefs({ material: materialMode });
@@ -357,14 +1524,18 @@ document.querySelectorAll(".mat-opt").forEach(btn => {
 document.querySelectorAll(".theme-opt").forEach(btn => {
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
-    window.setLookPref("panel", btn.dataset.value);
-    window.setLookPref("color", btn.dataset.value);
+    if (!btn.classList.contains("active")) answerWithBody("blink");
+    // 상태창 색과 ro 색을 한 번에 저장한다(요청 두 개를 따로 보내면 하나가 사라질 수 있었다)
+    window.setLookPrefs({ panel: btn.dataset.value, color: btn.dataset.value });
   });
 });
 
 
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") setBubbleOpen(false);
+  if (e.key !== "Escape") return;
+  const inside = bubble.contains(document.activeElement);
+  setBubbleOpen(false);
+  if (inside) petWrap.focus();   // 닫힌 창 안에 포커스를 남기지 않고 연 자리로 돌려준다
 });
 
 const MOTION_DEMOS = ["press", "drag", "shake", "drop"];
@@ -372,6 +1543,7 @@ const ACTION_MS = { breathe: 6000, look_around: 3000, walk: 3900, thinking: 3200
                     pet: 2400, success: 1500, failure: 1500 };
 
 window.triggerAction = function(name, durationMs) {
+  if (currentAction === "drowsy" && name !== "drowsy") costumeReact("wake");   // 졸다가 깨는 어떤 길이든 코스튬이 같이 깬다
   kickNativeGlass();
   moodFailure = false;
   if (actionTimer) {
@@ -438,7 +1610,11 @@ let scootClearTimer = null;
 window.onHostAmbient = function(patch) {
   if (!patch || typeof patch !== "object") return { ...hostAmbient };
   if ("secure" in patch) hostAmbient.secure = !!patch.secure;
-  if ("typing" in patch) hostAmbient.typing = !!patch.typing;
+  if ("typing" in patch) {
+    const was = hostAmbient.typing;
+    hostAmbient.typing = !!patch.typing;
+    if (was !== hostAmbient.typing) costumeTypingChanged(hostAmbient.typing);
+  }
   if ("music" in patch) hostAmbient.music = !!patch.music;
 
   if ((hostAmbient.typing || hostAmbient.secure) && currentAction === "walk") {
@@ -518,12 +1694,22 @@ window.onHostDragMove = function(x, y, hostMs) {
 window.onHostDragShake = function() {};
 window.onHostDragEnd = function(moved, fallPx) { RoMotion.up(performance.now(), !!moved, fallPx || 0); };
 window.onHostWallBounce = function(dir, speed) { return RoMotion.wallBounce(dir, speed || 600, performance.now()); };
+/* 캡션이 펫 창 밖으로 나가 잘리지 않게, 넘친 만큼만 옆으로 민다(가운데에서 시작) */
+function fitCaption() {
+  petCaption.style.setProperty("--cap-dx", "0px");
+  const r = petCaption.getBoundingClientRect(), edge = 4;
+  if (!r.width) return;
+  const dx = Math.max(0, edge - r.left) - Math.max(0, r.right - (window.innerWidth - edge));
+  if (dx) petCaption.style.setProperty("--cap-dx", Math.round(dx) + "px");
+}
+
 window.onHostDockProgress = function(p) {
   petWrap.style.setProperty("--dock", p);
   petWrap.classList.toggle("docking", p > 0);
   if (p > 0 && dockCaption === null) {
     dockCaption = petCaption.textContent;
-    petCaption.textContent = "Release to menu bar";
+    petCaption.textContent = "Let go: menu bar";   // 작은 크기 창(132px)에도 들어가는 길이
+    fitCaption();
   } else if (p === 0 && dockCaption !== null) {
     petCaption.textContent = dockCaption;
     dockCaption = null;
@@ -578,6 +1764,7 @@ function feedStroke(x) {
     if (currentAction) return;
     isPetHover = true;
     window.triggerAction("pet", 0);
+    costumeReact("hover");
   }
   clearTimeout(strokeIdle);
   strokeIdle = setTimeout(endStroke, STROKE.idleMs);
@@ -744,7 +1931,9 @@ function syncNativeGlass(now = performance.now()) {
     if (nativeGlassSent !== "off") { nativeGlassSent = "off"; notifyHost({ type: "glass", on: false }); }
     return;
   }
-  const moving = typeof RoMotion !== "undefined" && RoMotion.busy();
+  // 춤추는 동안에는 층이 계속 움직인다. 100ms 간격으로 읽으면 네이티브 유리가 뒤처진다
+  const moving = (typeof RoMotion !== "undefined" && RoMotion.busy())
+    || document.getAnimations().some(a => a.animationName === "musicSwayHead" && a.playState === "running");
   if (!moving && now - nativeGlassPoseAt < 100 && now - nativeGlassActiveAt < 500) {
     nativeGlassTimer = setTimeout(syncNativeGlass, 100 - (now - nativeGlassPoseAt));
     return;
@@ -754,12 +1943,11 @@ function syncNativeGlass(now = performance.now()) {
   if (!rects.every(r => r[2] >= 1 && r[3] >= 1 && r[5] > 0.02)) rects = null;
   setNativeGlassClass(!!rects);
   const dark = glassIsDark();
-  const tint = colorMode === "orange" ? ORANGE : null;
-  const key = rects ? JSON.stringify(rects) + dark + (tint || "") : "off";
+  const key = rects ? JSON.stringify(rects) + dark : "off";
   const changed = key !== nativeGlassSent;
   if (changed) {
     nativeGlassSent = key;
-    notifyHost(rects ? { type: "glass", on: true, rects, dark, ...(tint ? { tint } : {}) } : { type: "glass", on: false });
+    notifyHost(rects ? { type: "glass", on: true, rects, dark } : { type: "glass", on: false });
   }
   const animating = document.getAnimations().some(a => a.playState === "running" && petWrap.contains(a.effect?.target));
   if (moving || animating || changed) nativeGlassActiveAt = now;
@@ -818,6 +2006,7 @@ function beginDrag(e, fromPet) {
   if (e.button !== 0) return;
   if (e.target.closest("button") || e.target.closest("input")) return;
   if (fromPet) {
+    cancelCostumeBeat();
     endStroke();
     RoMotion.down(performance.now());
   }
@@ -854,6 +2043,7 @@ window.addEventListener("mouseup", () => {
 
 petWrap.addEventListener("click", () => {
   if (isNativeHost || webDidDrag || !RoMotion.consumeClick()) return;
+  if (!isDrowsy) costumeReact("poke");
   if (isDrowsy) wakeUpFromSleep();
   if ((RoMotion.state.combo || 1) >= 2) return;  // 250ms 이내 연타 콤보 중에는 상태창을 깜빡이지 않는다
   setBubbleOpen(bubble.classList.contains("hidden"));
@@ -861,6 +2051,7 @@ petWrap.addEventListener("click", () => {
 
 window.onPetClickFromHost = function() {
   if (!RoMotion.consumeClick()) return;
+  if (!isDrowsy) costumeReact("poke");
   if (isDrowsy) wakeUpFromSleep();
   if ((RoMotion.state.combo || 1) >= 2) return;
   setBubbleOpen(bubble.classList.contains("hidden"));
@@ -882,17 +2073,37 @@ async function apiPost(path, body) {
   return data;
 }
 
-window.licenseFromHost = async function(body) {
-  try { return await apiPost("/api/license", body || {}); }
-  catch (e) { return { ok: false, error: "auth" }; }
-};
+// 메뉴의 "Notice my pauses": 첫 실행 질문과 같은 길로 켜고 끈다(원칙 6, 언제든 끌 수 있다)
+window.consentFromHost = (on) => apiPost("/api/memory", { op: "first_run", on: !!on }).then(() => refreshState()).catch(() => {});
 
 /* 상태 렌더링 */
 let lastHostStatus = "";
 let latestState = null;
+/* 첫 실행 동의: 네이티브 앱(실제 첫 실행)에서만, 아직 묻지 않았을 때 한 번 상태창을 열어 묻는다.
+   브라우저 모드는 #consent로만 본다(개발·시험용). 답하면 꾸미기 화면으로 돌아가고 다시 묻지 않는다 */
+const paneConsent = document.getElementById("paneConsent");
+let consentShown = false;
+function syncConsent(st) {
+  const ask = !!(st.moment && st.moment.asked === false) && (isNativeHost || location.hash === "#consent");
+  const wasAsking = paneConsent.classList.contains("active");
+  paneConsent.classList.toggle("active", ask);
+  if (ask) { for (const pane of Object.values(PAGES)) pane.classList.remove("active"); bubble.dataset.page = "notes"; }
+  else if (wasAsking) setPage("notes");
+  if (ask && !consentShown) { consentShown = true; setBubbleOpen(true); }
+}
+async function answerConsent(on) {
+  try { await apiPost("/api/memory", { op: "first_run", on }); } catch (err) {}
+  paneConsent.classList.remove("active");
+  setPage("notes");
+  refreshState();
+}
+document.getElementById("consentYes").addEventListener("click", (e) => { e.stopPropagation(); answerConsent(true); });
+document.getElementById("consentNo").addEventListener("click", (e) => { e.stopPropagation(); answerConsent(false); });
+
 function applyState(st) {
   latestState = st;
-  const hostStatus = { type: "status", today: (st.counts && st.counts.today_records) || 0, focus: !!(st.ambient && st.ambient.focus) };
+  syncConsent(st);
+  const hostStatus = { type: "status", listening: !!(st.moment && (st.moment.on || st.moment.nudges)) };
   if (JSON.stringify(hostStatus) !== lastHostStatus) {
     lastHostStatus = JSON.stringify(hostStatus);
     notifyHost(hostStatus);
@@ -1435,6 +2646,7 @@ const RoMotion = (() => {
     petWrap.dataset.eyes = P.eyes.shape;
     eyesWrap.style.translate = (P.eyes.lx || P.eyes.ly) ? `${P.eyes.lx.toFixed(2)}px ${P.eyes.ly.toFixed(2)}px` : "";
     petWrap.dataset.motion = S.phase;
+    costumeSway(S.vx || 0, now());   // 창이 움직이는 속도(px/s)
     kickNativeGlass();
   }
 
@@ -1450,6 +2662,7 @@ const RoMotion = (() => {
     eyesWrap.style.translate = "";
     delete petWrap.dataset.eyes;
     delete petWrap.dataset.motion;
+    costumeSway(null);
     kickNativeGlass();
   }
 
@@ -1498,13 +2711,12 @@ const RoMotion = (() => {
 
 RoMotion.onIdle = () => { if (MOTION_DEMOS.includes(currentAction)) window.triggerAction(null); };
 
-/* ===== 공용 DOM 헬퍼 · 앰비언트 · 드래그 앤 드롭 · Pro Stage/Learned 호환 ===== */
+/* ===== 공용 DOM 헬퍼 · 앰비언트 · 드래그 앤 드롭 ===== */
 const attnDot = document.getElementById("attnDot");
 const muteBadge = document.getElementById("muteBadge");
 const toastEl = document.getElementById("toast");
 let ambient = null;
 let dropActive = false;
-let projectNames = [];
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -1523,11 +2735,10 @@ function fill(el, ...kids) {
 }
 
 function applyAmbient(st) {
-  projectNames = st.project_names || projectNames;
   ambient = st.ambient || null;
   if (!ambient) return;
   petWrap.classList.toggle("focus-mode", ambient.focus);
-  petWrap.classList.toggle("drop-ready", dropActive);
+  if (petWrap.classList.toggle("drop-ready", dropActive)) fitCaption();
   attnDot.hidden = !ambient.attention;
   muteBadge.hidden = !(ambient.focus && ambient.held > 0);
   muteBadge.querySelector("span").textContent = ambient.held;

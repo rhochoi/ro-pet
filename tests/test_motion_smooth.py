@@ -1,5 +1,4 @@
 """모션이 끊기지 않게 하는 약속의 회귀 검사(소스 계약). 실제 부드러움은 앱에서 눈으로 본다."""
-import re
 import unittest
 from pathlib import Path
 

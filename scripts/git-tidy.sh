@@ -44,7 +44,7 @@ pr_merged() {
 done_list=""; keep_list=""
 for b in $(git for-each-ref --format='%(refname:short)' refs/heads); do
     [ "$b" = main ] && continue
-    if git merge-base --is-ancestor "$b" "$base" || ! git cherry "$base" "$b" | grep -q '^+' || squash_merged "$b"; then
+    if git merge-base --is-ancestor "$b" "$base" || ! grep -q '^+' <<<"$(git cherry "$base" "$b")" || squash_merged "$b"; then
         done_list="$done_list $b"
     else
         keep_list="$keep_list $b"

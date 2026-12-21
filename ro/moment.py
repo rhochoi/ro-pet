@@ -1,49 +1,41 @@
-"""때 찾기 엔진의 동의 창구(docs/PIVOT-FREE.md 1절·7절 결정 2).
+"""때 찾기 엔진의 동의 창구.
 
-엔진은 기능이 아니라 바닥이다. 앞 앱·입력 멈춤·파일 사건 같은 관측으로 "지금 무엇을 꺼낼 때인가"를 정하고
-(`tact.TactGate`), 오래 보이는 패턴만 메타 통계로 배운다(`profile`). 에디션과 상관없이 돈다.
-
-동의는 첫 실행 때 한 번만 묻는다(원칙 6). 하나의 답이 두 스위치를 함께 정한다.
-  - profile_learning: 메타 통계를 쌓는다(파일 이름·경로·본문·키 입력은 남기지 않음).
-  - pro_nudges: 작업이 멈춘 틈에 하루 최대 1번 먼저 알린다.
-동의 전과 거절 뒤에는 관측을 저장하지 않는다. 설정에서 언제든 끄고 지울 수 있다.
+앞 앱·입력 멈춤 같은 관측으로 "지금 말 걸어도 되는 때인가"를 정한다(`tact.TactGate`).
+동의는 첫 실행 때 한 번만 묻는다. 동의 전과 거절 뒤에는 관측을 받지 않는다.
 """
 import math
 
-from . import config, log, profile
+from . import config, log
 
 ASKED = "moment_asked"
-NUDGES = "pro_nudges"
+ON = "moment_on"
 TYPING_IDLE_SEC = 2.5
 CARET_NEAR_PX = 48.0
 COMBO_WINDOW_MS = 250
 
 
 def state(home=config.HOME):
-    """{"asked": 이미 물었는지, "on": 학습 중인지, "nudges": 먼저 알림 켜짐 여부}.
-    예전에 학습·알림 스위치를 직접 정한 사람은 이미 물은 것으로 본다."""
+    """{"asked": 이미 물었는지, "on": 켜짐 여부, "nudges": 켜짐 여부}."""
     cfg = config.load(home)
-    asked = (cfg.get(ASKED) is True
-             or isinstance(cfg.get(profile.CONSENT), bool)
-             or isinstance(cfg.get(NUDGES), bool))
-    return {"asked": asked, "on": cfg.get(profile.CONSENT) is True, "nudges": cfg.get(NUDGES) is True}
+    on = cfg.get(ON) is True
+    asked = cfg.get(ASKED) is True or isinstance(cfg.get(ON), bool)
+    return {"asked": asked, "on": on, "nudges": on}
 
 
 def active(home=config.HOME):
-    return profile.consented(home)
+    return config.load(home).get(ON) is True
 
 
 def listening(home=config.HOME):
     """센서 입력(앞 앱·유휴·전체 화면·캡처)을 받아 때를 판단해야 하는 상태인지."""
-    cfg = config.load(home)
-    return cfg.get(profile.CONSENT) is True or cfg.get(NUDGES) is True
+    return active(home)
 
 
 def answer(on, home=config.HOME, log_dir=log.LOG_DIR):
     """첫 실행 질문의 답. 반환: state()."""
     if not isinstance(on, bool):
         raise ValueError("on은 true/false여야 해요.")
-    config.update(home, **{ASKED: True, profile.CONSENT: on, NUDGES: on})
+    config.update(home, **{ASKED: True, ON: on})
     log.append("moment", "첫 실행 동의 " + ("수락" if on else "거절"), {}, log_dir=log_dir)
     return state(home)
 

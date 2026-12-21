@@ -15,7 +15,7 @@ from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from ro import log, pet, organize
+from ro import log, pet
 
 
 class PetTest(unittest.TestCase):
@@ -51,12 +51,9 @@ class PetTest(unittest.TestCase):
             st_res = rt.snapshot(now=time.time())
             self.assertEqual(st_res["mood"], "resolved")
 
-            # 5. 집중 (focus) — 쓰기 작업 승인 대기. 내가 건 요청은 사고가 아니라 불안 표정을 짓지 않는다(주의 점은 뜬다)
-            rt._queue({"kind": "organize_apply", "task": "파일 정리 작업"})
-            st_wait = rt.snapshot()
-            self.assertEqual(st_wait["mood"], "focus")
-            self.assertTrue(st_wait["ambient"]["attention"])
-            self.assertIsNotNone(st_wait["write_pending"])
+            # 5. 펫에는 쓰기 승인 대기·정리 요약이 없다(찾기·정리는 펫에서 뺐다, 2026-12-09)
+            self.assertNotIn("write_pending", st_res)
+            self.assertNotIn("organize", st_res)
 
             # 6. 층 크기는 어떤 표정에서도 그대로다
             st_last = rt.snapshot()
@@ -92,131 +89,6 @@ class PetTest(unittest.TestCase):
         self.assertLess(body_w, head_w)
         self.assertLess(head_w, base_w)
 
-    def test_write_gate_refuses_unsupported_requests(self):
-        with tempfile.TemporaryDirectory() as d:
-            rt = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "map.json"))
-            rt._queue({"kind": "organize_apply", "task": "파일 정리"})
-            rej = rt.resolve_write_approval(False, rt.write_pending["id"])
-            self.assertFalse(rej["approved"])
-
-            # 정리 외의 쓰기 요청(예전 엔진 쓰기)은 승인해도 실행하지 않는다
-            rt._queue({"kind": "engine_write", "task": "코드 수정"})
-            app = rt.resolve_write_approval(True, rt.write_pending["id"])
-            self.assertEqual((app["ok"], app["approved"]), (False, False))
-            self.assertIsNone(rt.write_pending)
-
-    def test_organize_summary_counts_only_move_items(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"HOME": str(Path(d).resolve())}):
-            h = Path(d).resolve()
-            dl = h / "Downloads"
-            dl.mkdir()
-            (dl / "pic.png").write_text("IMG")
-            with zipfile.ZipFile(dl / "pic.zip", "w") as zf:
-                zf.writestr("pic.png", "IMG")
-            for p in dl.iterdir():
-                os.utime(p, (1, 1))
-            ro = h / ".ro"
-            rt = pet.PetRuntime(home=str(ro), log_dir=str(ro / "log"), map_path=str(ro / "map.json"))
-            rt.organize_root, rt.organize_dest = dl, h / "Documents" / "정리됨"
-            self.assertTrue(rt.organize_scan()["ok"])
-            org = rt.snapshot()["organize"]
-            self.assertEqual(org["counts"], [["이미지", 1]])  # 풀린 압축 원본(치울 후보)은 이동 버튼에 안 들어간다
-            self.assertFalse(rt.queue_organize_apply("압축·설치")["ok"])
-            organize.apply(kind="extracted", home=str(ro), log_dir=str(ro / "log"))  # 격리도 되돌리기 대상이다
-            self.assertEqual(rt.snapshot()["organize"]["undo"]["count"], 1)
-
-    def test_quarantine_groups_go_through_write_gate(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"HOME": str(Path(d).resolve())}):
-            h = Path(d).resolve()
-            dl = h / "Downloads"
-            dl.mkdir()
-            (dl / "pic.png").write_text("IMG")
-            z = dl / "pic.zip"
-            with zipfile.ZipFile(z, "w") as zf:
-                zf.writestr("pic.png", "IMG")
-            (dl / "3월 영수증.pdf").write_text("same")
-            (dl / "3월 영수증 (1).pdf").write_text("same")  # 재무 중복 = 검토 필요 → 펫 묶음에서 제외
-            for i, p in enumerate(sorted(dl.iterdir())):
-                os.utime(p, (1 + i, 1 + i))
-            ro = h / ".ro"
-            rt = pet.PetRuntime(home=str(ro), log_dir=str(ro / "log"), map_path=str(ro / "map.json"))
-            rt.organize_root, rt.organize_dest = dl, h / "Documents" / "정리됨"
-            rt.organize_scan()
-            org = rt.snapshot()["organize"]
-            self.assertEqual(org["quarantine"], [["extracted", "풀린 압축", 1, z.stat().st_size]])
-            self.assertEqual((org["reclaim"], org["trashed"]), (z.stat().st_size, 0))
-            self.assertFalse(rt.queue_organize_apply(kind="duplicate")["ok"])  # 검토 필요뿐이면 요청 불가
-
-            res = rt.queue_organize_apply(kind="extracted")
-            self.assertTrue(res["ok"])
-            self.assertEqual(res["pending"]["qkind"], "extracted")
-            self.assertIn("지우지 않고", res["pending"]["task"])
-            self.assertFalse(rt.resolve_write_approval(False, rt.write_pending["id"])["approved"])
-            self.assertTrue(z.exists())  # 거절하면 그대로
-
-            rt.queue_organize_apply(kind="extracted")
-            out = rt.resolve_write_approval(True, rt.write_pending["id"])
-            self.assertTrue(out["ok"], out)
-            self.assertIn("풀린 압축 1건 격리", out["output"])
-            self.assertFalse(z.exists())
-            org = rt.snapshot()["organize"]
-            self.assertEqual((org["quarantine"], org["undo"]["count"]), ([], 1))
-            self.assertGreater(org["trashed"], 0)  # 격리 보관 중 용량 표시
-
-    def test_organize_goes_through_write_gate(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"HOME": str(Path(d).resolve())}):
-            h = Path(d).resolve()
-            dl = h / "Downloads"
-            dl.mkdir()
-            f = dl / "2026-01-02 영수증.txt"
-            f.write_text("결제")
-            (dl / "memo.xyz").write_text("x")
-            for p in dl.iterdir():
-                os.utime(p, (1, 1))
-            ro = h / ".ro"
-            rt = pet.PetRuntime(home=str(ro), log_dir=str(ro / "log"), map_path=str(ro / "map.json"))
-            rt.organize_root, rt.organize_dest = dl, h / "Documents" / "정리됨"
-            moved = rt.organize_dest / "재무" / "2026-01-02_영수증.txt"
-
-            self.assertIsNone(rt.snapshot()["organize"])
-            self.assertFalse(rt.queue_organize_apply("재무")["ok"])  # 정리안 없으면 요청 불가
-            self.assertTrue(rt.organize_scan()["ok"])
-            org = rt.snapshot()["organize"]
-            self.assertEqual((org["counts"], org["review"]), ([["재무", 1]], 1))
-            self.assertFalse(moved.exists())  # scan은 옮기지 않는다
-
-            # 요청만으로는 옮기지 않고, 펫은 불안(승인 대기)
-            self.assertTrue(rt.queue_organize_apply("재무")["ok"])
-            st = rt.snapshot()
-            self.assertEqual((st["mood"], st["write_pending"]["kind"]), ("focus", "organize_apply"))
-            self.assertFalse(rt.resolve_write_approval(False, rt.write_pending["id"])["approved"])
-            self.assertTrue(f.exists())
-
-            # 요청 뒤 정리안이 바뀌면 승인해도 옮기지 않는다
-            rt.queue_organize_apply("재무")
-            time.sleep(1.1)
-            rt.organize_scan()
-            self.assertFalse(rt.resolve_write_approval(True, rt.write_pending["id"])["ok"])
-            self.assertTrue(f.exists())
-
-            # 승인해야 이동
-            rt.queue_organize_apply("재무")
-            res = rt.resolve_write_approval(True, rt.write_pending["id"])
-            self.assertTrue(res["ok"], res)
-            self.assertTrue(moved.exists())
-            self.assertFalse(f.exists())
-            org = rt.snapshot()["organize"]
-            self.assertEqual(org["counts"], [])  # 옮긴 항목은 다시 요청 대상이 아니다
-            self.assertTrue(org["dest_root"].startswith("~"))
-
-            # 되돌리기도 승인 게이트를 거친다
-            self.assertEqual(rt.snapshot()["organize"]["undo"]["count"], 1)
-            rt.queue_organize_undo()
-            self.assertTrue(moved.exists())
-            self.assertTrue(rt.resolve_write_approval(True, rt.write_pending["id"])["ok"])
-            self.assertTrue(f.exists())
-            self.assertIsNone(rt.snapshot()["organize"]["undo"])
-            self.assertFalse(rt.queue_organize_undo()["ok"])
 
     def test_bubble_fits_overlay_window(self):
         # 단일 호흡 오버레이 창(388px ↔ 660px × 화면 높이의 80%, 최대 760px):
@@ -395,12 +267,13 @@ class PetTest(unittest.TestCase):
         self.assertEqual(src.count("pinStatusItemFirst()"), 4)  # 정의 + 시작 + 끌어서 보내기 + 모드 전환
         self.assertNotIn(".fullScreenAuxiliary", src)  # 전체 화면 앱 위에는 띄우지 않는다
         self.assertIn("self.mode == .desktop, self.wanderEnabled", src)  # 숨은 펫은 산책하지 않는다
-        self.assertIn("popUpMainMenu(at: NSEvent.mouseLocation, compact:", src)
+        self.assertIn("popUpPetMenu(at: NSEvent.mouseLocation)", src)  # 웹의 메뉴 요청은 펫 우클릭뿐
+        self.assertNotIn("compact: compact", src)
         self.assertIn("buildPetContextMenu()", src)
         self.assertIn("let y = (p.y - h < floor) ? p.y + h : p.y", src)  # 화면 아래에선 메뉴를 위로 연다
         self.assertIn("panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]", src)  # 데스크톱 보기에도 남는다
         self.assertEqual(src.count(".stationary, .transient]"), 3)  # 알림·토스트·카드도 함께
-        self.assertIn('if (isNativeHost) notifyHost({ type: "menu", compact: true });', pet.PET_HTML)
+        self.assertIn('if (isNativeHost) notifyHost({ type: "menu" });', pet.PET_HTML)
         self.assertIn("else cycleMoodPreview();", pet.PET_HTML)  # 브라우저는 기존 동작
 
     def test_native_glass_under_body(self):
@@ -411,6 +284,7 @@ class PetTest(unittest.TestCase):
         self.assertIn("v.blendingMode = .behindWindow", src)
         self.assertIn("container.addSubview(glassLayer)\n        panelGlassLayer = FlippedView(frame: container.bounds)", src)  # 유리는 웹 화면 아래
         self.assertIn("container.addSubview(panelGlassLayer)\n        container.addSubview(webView)", src)  # 상태창 유리도 웹 화면 아래
+        self.assertIn("panelGlassClip.layer?.masksToBounds = true", src)  # 상태창은 그림자가 없다(시스템 유리의 바깥 그림자를 자른다)
         # 펫 창이 비활성이면 macOS가 굴절 유리를 지우므로 항상 켜 둘 수 있는 흐림 유리로 바꾼다(유리가 사라지지 않게)
         self.assertIn("if #available(macOS 26.0, *), !forceBlur, active || activeForced { return \"liquid\" }", src)
         # 굴절 유리를 늘 활성 모습으로: 비공개 호출은 응답할 때만, 실패하면 흐림 유리 대체
@@ -428,7 +302,7 @@ class PetTest(unittest.TestCase):
         self.assertIn("rects.allSatisfy({ $0.count == 6 })", src)  # 자리·기울기·불투명도
         self.assertIn("v.frameCenterRotation = rotation", src)
         self.assertNotIn("CGWindowListCreateImage", src)  # 화면을 캡처하지 않는다
-        self.assertIn('notifyHost(rects ? { type: "glass", on: true, rects, dark, ...(tint ? { tint } : {}) } : { type: "glass", on: false });', pet.PET_HTML)
+        self.assertIn('notifyHost(rects ? { type: "glass", on: true, rects, dark } : { type: "glass", on: false });', pet.PET_HTML)
 
     def test_drag_up_docks_into_menubar(self):
         src = (Path(pet.__file__).parent / "pet_mac.swift").read_text(encoding="utf-8")
@@ -442,7 +316,7 @@ class PetTest(unittest.TestCase):
         html = pet.PET_HTML
         self.assertIn("window.onHostDockProgress = function(p)", html)
         self.assertIn("scale(calc(1.04 - 0.82 * var(--dock, 0)))", html)  # 1.04 → 0.22
-        self.assertIn('"Release to menu bar"', html)
+        self.assertIn('"Let go: menu bar"', html)
 
     def test_menubar_icon_menu_and_pull_down(self):
         src = (Path(pet.__file__).parent / "pet_mac.swift").read_text(encoding="utf-8")
@@ -451,10 +325,19 @@ class PetTest(unittest.TestCase):
         self.assertIn("if start.y - cur.y > self.popOutDistance {", src)  # 끌어 내리면 펫으로
         self.assertIn("self.popOut(at: cur)", src)
         self.assertIn("RunLoop.main.add(timer, forMode: .common)", src)  # 트래킹 중에도 돈다
-        self.assertIn('NSMenuItem(title: L(bubbleOpen ? "Close panel" : "Open panel"), action: #selector(toggleBubble), keyEquivalent: "k")', src)
+        self.assertIn('NSMenuItem(title: L(bubbleOpen ? "Close panel" : "Open panel"), action: #selector(toggleBubble), keyEquivalent: "r")', src)
+        self.assertIn("talkItem.keyEquivalentModifierMask = [.option]", src)   # 메뉴가 실제 전역 단축키 ⌥R을 보여 준다
+        self.assertNotIn('L("Command palette (⌥R)")', src)                        # 같은 일을 하는 항목을 두지 않는다
+        self.assertNotIn('#selector(toggleWander), keyEquivalent: "w"', src)      # ⌘W는 창 닫기다
+        self.assertIn("!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,", src)   # 동작 줄이기면 걷지 않는다
         self.assertIn("panel.setFrameOrigin(menubarAnchorOrigin())", src)  # 패널은 아이콘 아래로
-        self.assertIn('headerTitle.stringValue = miniEdition ? "ro" : recordsTitle(today)', src)
-        self.assertIn('type: "status", today:', pet.PET_HTML)
+        press = src[src.index("private func statusButtonPressed()"):src.index("private func showStatusMenu()")]
+        self.assertIn("if wasOpen == self.bubbleOpen { self.toggleBubble() }", press)   # 왼쪽 클릭은 메뉴 없이 메모를 바로 연다(2026-12-15)
+        self.assertEqual(press.count("showStatusMenu()"), 1)                             # 메뉴는 오른쪽 클릭·⌃클릭
+        frame = src[src.index("private func applyExpandedBubbleFrame"):][:2600]
+        self.assertIn("newOrigin.y = vf.maxY - expandedSize.height", frame)              # 창 위쪽이 메뉴 막대에 붙는다
+        self.assertIn('headerTitle = NSTextField(labelWithString: "ro")', src)
+        self.assertIn('type: "status", listening:', pet.PET_HTML)
 
     def test_cpu_gait_jumps_menubar_icon_only(self):
         # 데스크톱 펫은 CPU에 맞춰 움직이지 않는다 (2026-10-24 결정). 점프는 메뉴 막대 아이콘에만

@@ -311,7 +311,7 @@ class MomentInteractEngineUnitTest(unittest.TestCase):
             self.assertTrue(sig_music["music"])
             self.assertFalse(sig_music["stop_wander"])
 
-            rt = pet.PetRuntime(home=str(ro_home), log_dir=str(log_dir), edition="mini")
+            rt = pet.PetRuntime(home=str(ro_home), log_dir=str(log_dir))
             moment.answer(True, str(ro_home), str(log_dir))
             self.assertTrue(rt.on_host_line(json.dumps({"type": "music", "playing": True})))
             self.assertTrue(rt.snapshot()["interact"]["music"])
@@ -423,7 +423,7 @@ class SwiftHostSelftestAndWebKitMetricsTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            rt = pet.PetRuntime(home=str(d / "ro"), log_dir=str(d / "log"), map_path=str(d / "map.json"), edition="mini")
+            rt = pet.PetRuntime(home=str(d / "ro"), log_dir=str(d / "log"), map_path=str(d / "map.json"))
             srv = pet.start_server(rt)
             self.addCleanup(srv.server_close)
             self.addCleanup(srv.shutdown)

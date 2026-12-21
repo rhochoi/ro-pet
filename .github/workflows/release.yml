@@ -2,14 +2,14 @@ name: release
 
 # Push/PR on main -> run full test suite and verify wheel packaging.
 # Tag vX.Y.Z (matching pyproject.toml) -> test, build DMG, sign/notarize (when secrets exist), publish GitHub Release.
-# Repository secrets for notarized commercial release:
+# Repository secrets for notarized release:
 #   MACOS_CERT_P12_BASE64   base64 of the "Developer ID Application" certificate exported as .p12
 #   MACOS_CERT_PASSWORD     password of that .p12
 #   MACOS_SIGN_IDENTITY     e.g. "Developer ID Application: Name (TEAMID)"
 #   NOTARY_APPLE_ID         Apple ID email
 #   NOTARY_APP_PASSWORD     app-specific password (appleid.apple.com)
 #   NOTARY_TEAM_ID          Team ID
-#   RO_LICENSE_ISSUER       (optional) HTTPS URL of the Cloudflare Worker license issuer
+#   RO_LICENSE_ISSUER       (optional) HTTPS URL of the Cloudflare Worker costume issuer
 on:
   push:
     branches: [main]
@@ -39,7 +39,7 @@ jobs:
       - name: Verify wheel contents
         run: |
           python -m build --wheel -o dist .
-          for f in ro/hooks/ro_guard.py ro/pet_mac.swift ro/ocr_mac.swift ro/pet_ui/pet.html ro/pet_ui/pet.css ro/pet_ui/pet.js ro/pet_ui/i18n.js ro/license.py ro/licensenet.py ro_pet/__main__.py; do
+          for f in ro/pet_mac.swift ro/launcher_mac.c ro/pet_ui/pet.html ro/pet_ui/pet.css ro/pet_ui/pet.js ro/pet_ui/i18n.js ro/license.py ro/licensenet.py ro/notes.py ro_pet/__main__.py; do
             unzip -l dist/*.whl | grep -q " $f$" || { echo "Missing $f in wheel"; exit 1; }
           done
 
@@ -59,7 +59,7 @@ jobs:
       - name: Test on macOS
         run: |
           python3 -m pip install --user pytest
-          python3 -m pytest -q -rs tests/test_license.py tests/test_harden.py tests/test_pet_edition.py tests/test_design_system.py tests/test_payment_ui.py tests/test_site.py tests/test_server.py
+          python3 -m pytest -q -rs tests/test_license.py tests/test_harden.py tests/test_pet_surface.py tests/test_design_system.py tests/test_costume_purchase.py tests/test_site.py tests/test_server.py
 
       - name: Install uv
         run: python3 -m pip install --user uv && echo "$(python3 -m site --user-base)/bin" >> "$GITHUB_PATH"
@@ -116,7 +116,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SIGNED: ${{ steps.signing.outputs.signed }}
         run: |
-          notes="Apple Silicon (macOS 13+) only. Drag ro to Applications. Free mini desktop pet included; buy ro pro inside the app (Get pro…) and it turns on by itself."
+          notes="Apple Silicon (macOS 13+) only. Drag ro to Applications. Free desktop pet for macOS."
           [ "$SIGNED" = "true" ] || notes="$notes This build is not notarized: see the README for the first-launch warning."
           cp build/ro-pet-*.dmg build/ro-pet.dmg
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
@@ -126,7 +126,7 @@ jobs:
               gh release upload "$GITHUB_REF_NAME" build/ro-pet-*.dmg build/ro-pet.dmg --clobber
             fi
           else
-            gh release create "$GITHUB_REF_NAME" build/ro-pet-*.dmg build/ro-pet.dmg --title "ro $GITHUB_REF_NAME" --notes "$notes"
+            gh release create "$GITHUB_REF_NAME" build/ro-pet-*.dmg build/ro-pet.dmg --title "ro pet $GITHUB_REF_NAME" --notes "$notes"
           fi
 
       - name: Remove temporary keychain

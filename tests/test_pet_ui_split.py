@@ -27,8 +27,8 @@ class PetUiSplitTest(unittest.TestCase):
             self.assertNotIn("</style>" if name == "pet.css" else "</script>", body)
 
     def test_assembled_page_keeps_bridge_slots(self):
-        # 기능 쪽(render_html)이 채우는 자리: 토큰·설정·에디션
-        for slot in ("__RO_TOKEN__", "__RO_PREFS__", "__RO_EDITION__"):
+        # 기능 쪽(render_html)이 채우는 자리: 토큰·설정·언어
+        for slot in ("__RO_TOKEN__", "__RO_PREFS__", "__RO_LANG__"):
             self.assertIn(slot, pet.PET_HTML)
         html = pet.render_html("t", {})
         self.assertNotRegex(html, r"__RO_[A-Z_]+__")

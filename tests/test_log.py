@@ -31,6 +31,15 @@ class LogTest(unittest.TestCase):
             f.write_text(f.read_text() + "{broken\n")
             self.assertEqual(len(log.read(e["ts"][:10], d)), 1)
 
+    def test_invalid_utf8_line_skipped(self):
+        # 2026-12-07 감사 F03: 쓰다 끊긴 줄의 깨진 바이트 하나가 그날 기록 전체를 못 읽게 만들었다(UnicodeDecodeError)
+        with tempfile.TemporaryDirectory() as d:
+            e = log.append("a", "앞", log_dir=d)
+            f = next(Path(d).glob("*.jsonl"))
+            f.write_bytes(f.read_bytes() + b'{"ts": "\xed\xa0\x80\xff\n')
+            log.append("a", "뒤", log_dir=d)
+            self.assertEqual([x["summary"] for x in log.read(e["ts"][:10], d)], ["앞", "뒤"])
+
     def test_free_text_secrets_redacted(self):
         got = log.redact("login password=hunter2 then token: abc123 Authorization: Bearer eyJabc.def-g")
         for s in ("hunter2", "abc123", "eyJabc"):
@@ -71,6 +80,24 @@ class LogTest(unittest.TestCase):
         self.assertEqual(log.redact("clone https://alice:s3cret@example.com/r.git"),
                          f"clone https://{log.MASK}@example.com/r.git")
         self.assertEqual(log.redact("https://example.com/a@b"), "https://example.com/a@b")  # 경로의 @는 그대로
+
+
+class RedactGaps(unittest.TestCase):
+    """2026-12-07 점검에서 그대로 새던 형태. 가짜 값은 이어 붙여 만든다."""
+
+    def test_masks_quoted_keys_basic_auth_and_webhook_secret(self):
+        pw, basic, hook = "Hunter2" + "xyz!", "dXNlcjpo" + "dW50ZXIy", "whsec" + "_" + "MfKQ9r8G" * 4
+        for text, secret in (('{"password": "%s"}' % pw, pw), ('{"api_key":"%s"}' % pw, pw),
+                             ('{\\"token\\": \\"%s\\"}' % pw, pw), ("'secret': '%s'" % pw, pw),
+                             ("Authorization: Basic " + basic, basic), ('{"Authorization": "Basic %s"}' % basic, basic),
+                             ("key " + hook, hook)):
+            out = log.redact(text)
+            self.assertNotIn(secret, out, text)
+            self.assertEqual(log.redact(out), out, text)
+
+    def test_keeps_ordinary_text(self):
+        for text in ('{"token_count": 5}', "Basic information about passwords", '"tokens": 120'):
+            self.assertEqual(log.redact(text), text)
 
 
 if __name__ == "__main__":

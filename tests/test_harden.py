@@ -117,12 +117,10 @@ class HardenTest(unittest.TestCase):
         def failed(name):
             return dict(harden.evaluate())[name] is False
 
-        with mock.patch("ro.mapper.is_secret", return_value=False):
-            self.assertTrue(failed("Map은 비밀 파일 제외"))
         with mock.patch("ro.harden.network_offenders", return_value=["x.py:1 import socket"]):
-            self.assertTrue(failed("기기 밖으로 보내는 코드 없음(네트워크 모듈·명령·원격 주소, pro 라이선스 받기 한 곳 제외)"))
+            self.assertTrue(failed("기기 밖으로 보내는 코드 없음(네트워크 모듈·명령·원격 주소, 산 코스튬 받기 한 곳 제외)"))
         with mock.patch("ro.harden.license_net_scoped", return_value=["설치 토큰 말고 다른 값을 보냄"]):
-            self.assertTrue(failed("pro 라이선스 받기는 발급기 한 곳에 설치 토큰만 보냄"))
+            self.assertTrue(failed("산 코스튬 받기는 발급기 한 곳에 설치 토큰만 보냄"))
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ from unittest import mock
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from ro import config, log, mapper, organize, pet
+from ro import config, log, pet
 
 
 class AmbientTest(unittest.TestCase):
@@ -32,7 +32,8 @@ class AmbientTest(unittest.TestCase):
 
 class StateWaitTest(unittest.TestCase):
     def setUp(self):
-        self.rt = mock.Mock(token="test-token", snapshot=mock.Mock(return_value={"mood": "idle"}))
+        self.rt = mock.Mock(token="test-token", snapshot=mock.Mock(return_value={"mood": "idle"}),
+                            state_signal=pet.StateSignal())
 
     def request_state(self, query="", token=True, host="127.0.0.1:12345"):
         # 실제 GET 핸들러를 호출하되 소켓만 생략한다.
@@ -79,6 +80,36 @@ class StateWaitTest(unittest.TestCase):
             self.assertEqual(changed["mood"], "recording")
             self.assertNotEqual(changed["version"], first["version"])
 
+    def test_state_wait_wakes_on_signal_without_waiting_for_the_interval(self):
+        """POST·호스트 줄이 신호를 보내면 2초 간격을 기다리지 않고 바로 새 상태를 돌려준다(AUD-05)."""
+        with mock.patch.object(self.rt, "snapshot", return_value={"mood": "idle"}) as snapshot, \
+                mock.patch.object(pet, "STATE_WAIT_INTERVAL", 5.0), \
+                mock.patch.object(pet, "STATE_WAIT_TIMEOUT", 10.0):
+            first = self.get_state()
+
+            def change():
+                snapshot.return_value = {"mood": "recording"}
+                self.rt.state_signal.notify()
+            timer = threading.Timer(0.1, change)
+            start = time.monotonic()
+            timer.start()
+            try:
+                changed = self.get_state("?wait=" + first["version"])
+            finally:
+                timer.join()
+            self.assertLess(time.monotonic() - start, 1.0)   # 간격(5초)이 아니라 신호로 깼다
+            self.assertEqual(changed["mood"], "recording")
+            self.assertLessEqual(snapshot.call_count, 3)    # 첫 GET 1 + 대기 중 2(처음·깬 뒤)
+
+    def test_signal_wait_returns_on_timeout_and_misses_nothing_before_it(self):
+        sig = pet.StateSignal()
+        gen = sig.gen
+        sig.notify()                       # 기다리기 전에 온 신호도 놓치지 않는다
+        self.assertTrue(sig.wait(gen, 5.0))
+        start = time.monotonic()
+        self.assertFalse(sig.wait(sig.gen, 0.05))
+        self.assertGreaterEqual(time.monotonic() - start, 0.05)
+
     def test_state_wait_timeout_returns_current_snapshot(self):
         with mock.patch.object(self.rt, "snapshot", return_value={"mood": "idle"}), \
                 mock.patch.object(pet, "STATE_WAIT_INTERVAL", 0.02), \
@@ -115,11 +146,7 @@ class ApiFlowTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         d = self.tmp.name
-        projects = [{"name": "ro.bot", "path": d, "languages": [], "git": None},
-                    {"name": "shader", "path": d, "languages": [], "git": None}]
-        mp = str(Path(d) / "map.json")
-        mapper.save_map({"projects": projects, "tools": {}}, mp)
-        self.rt = pet.PetRuntime(home=d, log_dir=d, map_path=mp)
+        self.rt = pet.PetRuntime(home=d, log_dir=d)
         self.server = pet.start_server(self.rt)
         self.base = "http://127.0.0.1:%d" % self.server.server_address[1]
 
@@ -141,92 +168,31 @@ class ApiFlowTest(unittest.TestCase):
                 urlopen(req)
             self.assertEqual(ctx.exception.code, 404, path)
 
-    def test_empty_roots_hide_old_map_projects(self):
-        config.update(self.tmp.name, roots=[])
-        self.assertEqual(mapper.load_map(self.rt.map_path, self.tmp.name)["projects"], [])
-        self.assertEqual(mapper.default_roots(self.tmp.name), [])  # 다음 지도도 기본 폴더를 훑지 않는다
-
-    def test_write_gate_needs_the_shown_request_id_and_a_real_boolean(self):
-        first = self.rt._queue({"kind": "organize_apply", "task": "A 작업"})["pending"]
-        second = self.rt._queue({"kind": "organize_apply", "task": "B 작업"})["pending"]
-        r = self.post("/api/write_gate", {"approve": True, "id": first["id"]})  # 예전 카드의 승인
-        self.assertEqual((r["ok"], r["reason"]), (False, "stale"))
-        req = Request(self.base + "/api/write_gate", data=json.dumps({"approve": "false", "id": second["id"]}).encode(),
-                      headers={"X-Ro-Token": self.rt.token, "Content-Type": "application/json"})
-        with self.assertRaises(HTTPError) as ctx:
-            urlopen(req)
-        self.assertEqual(ctx.exception.code, 400)
-        self.assertEqual(self.rt.write_pending["id"], second["id"])  # 대기 중인 요청은 그대로
-
     def test_stats_counts_today_kinds(self):
         log.append("note", "메모 하나", log_dir=self.tmp.name)
         log.append("note", "메모 둘", log_dir=self.tmp.name)
-        log.append("route", "질문 하나", engine="codex", log_dir=self.tmp.name)
-        self.assertEqual([list(r) for r in self.rt.snapshot()["stats"]], [["메모", 2], ["질문", 1]])
+        log.append("pet", "펫 시작", log_dir=self.tmp.name)
+        self.assertEqual([list(r) for r in self.rt.snapshot()["stats"]], [["note", 2], ["pet", 1]])
 
-    def test_timeline_shows_what_an_organize_run_moved(self):
-        """타임라인의 '정리 2건'에 무엇을 옮겼는지(종류별 건수·보관함)가 붙는다. 되돌림처럼 내역이 없으면 붙지 않는다."""
-        log.append("organize", "정리 3건", {"count": 3, "categories": {"문서": 2}, "quarantined": 1}, log_dir=self.tmp.name)
-        log.append("organize", "되돌림 3건", {"count": 3}, log_dir=self.tmp.name)
-        moved, undone = self.rt.snapshot()["timeline"]
-        self.assertEqual(moved["detail"], "문서 2 · 보관함 1")
-        self.assertNotIn("detail", undone)
-
-    def test_mini_edition_alarms_like_pro_because_it_shows_attention(self):
-        """P0-1(2026-11-29): mini도 '살펴볼 일' 카드를 보여 주므로 감사 경고가 있으면 pro와 같이 알린다."""
+    def test_audit_findings_alarm_the_pet(self):
+        """P0-1(2026-11-29): 감사 경고가 있으면 표정과 '살펴볼 일'로 알린다."""
         os.chmod(self.tmp.name, 0o755)
         self.rt._disk_cache = None
         st = self.rt.snapshot()
         self.assertEqual((st["mood"], st["ambient"]["attention"]), ("anxious", True))
-        self.rt.edition = "mini"
-        st = self.rt.snapshot()
-        self.assertEqual((st["mood"], st["ambient"]["attention"]), ("anxious", True))
         self.assertTrue(st["attention_items"])
 
-    def test_organize_files_lists_without_queueing(self):
-        """정리 행을 펼치면 무엇이 옮겨질지 보여 주되 승인 요청은 걸지 않는다."""
-        plan = {"created": "t", "dest_root": "/d", "items": [
-            {"id": "a1", "path": "/src/notes.txt", "dest": "/d/문서/2026_notes.txt", "sha": "s", "category": "문서",
-             "review": False, "action": "move", "size": 1}]}
-        with mock.patch.object(organize, "load_plan", return_value=plan), \
-                mock.patch.object(organize, "pending", return_value=[]):
-            r = self.post("/api/organize/files", {"category": "문서"})
-        self.assertEqual(r, {"ok": True, "files": [{"from": "notes.txt", "to": "2026_notes.txt"}]})
-        self.assertIsNone(self.rt.write_pending)
-
-    def test_capture_undo_hides_from_state(self):
-        r = self.post("/api/capture", {"kind": "text", "name": "메모", "text": "ro.bot 팔레트 정리", "size": 10})
-        self.assertTrue(r["ok"])
-        self.assertEqual(r["project"], "ro.bot")
-        self.assertEqual(self.rt.snapshot()["counts"]["today_events"], 1)
-        self.assertTrue(self.post("/api/capture_undo", {"id": r["id"]})["ok"])
-        self.assertEqual(self.rt.snapshot()["counts"]["today_events"], 0)
-        self.assertEqual(list(self.rt.snapshot()["stats"]), [])
-
-    def test_recall_organize_and_focus_flow(self):
-        log.append("note", "ro.bot 작업 하나", log_dir=self.tmp.name)
-        log.append("note", "shader 작업", log_dir=self.tmp.name)
-        r = self.post("/api/recall", {"question": "오늘 ro.bot에서 뭐 했지?"})
-        self.assertTrue(r["found"])
-        self.assertEqual(r["evidence"][0]["n"], 1)
-        plan = self.post("/api/records/plan")
-        self.assertEqual((plan["total"], plan["changes"]), (2, 2))
-        self.assertEqual(self.post("/api/records/apply", {"picks": {}})["applied"], 2)
-        self.assertTrue(self.post("/api/records/undo")["ok"])
-        self.assertEqual(self.post("/api/records/plan")["changes"], 2)
+    def test_focus_flow(self):
         self.assertTrue(self.post("/api/focus", {"on": True})["focus"])
         log.append("note", "집중 중 기록", log_dir=self.tmp.name)
         amb = self.rt.snapshot()["ambient"]
         self.assertEqual((amb["focus"], amb["held"]), (True, 1))
-        self.assertIn("ro.bot", self.rt.snapshot()["project_names"])
 
-    def test_capture_project_validates_and_rejects_bad_token(self):
-        r = self.post("/api/capture", {"kind": "text", "name": "메모", "text": "그냥 메모", "size": 4})
-        self.assertFalse(self.post("/api/capture_project", {"id": r["id"], "project": "없는곳"})["ok"])
-        self.assertTrue(self.post("/api/capture_project", {"id": r["id"], "project": "shader"})["ok"])
-        from urllib.error import HTTPError
+    def test_notes_rejects_bad_token(self):
+        r = self.post("/api/notes", {"op": "get"})
+        self.assertTrue(r["ok"])
         with self.assertRaises(HTTPError):
-            self.post("/api/capture", {"kind": "text", "text": "x"}, token="wrong")
+            self.post("/api/notes", {"op": "get"}, token="wrong")
 
 
 if __name__ == "__main__":

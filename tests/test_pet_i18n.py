@@ -35,9 +35,9 @@ class LangPrefTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("RO_LANG", None)
             self.assertEqual(pet.default_lang(), "en")
-            self.assertIn('const RO_LANG = "en";', pet.render_html("t", {}, "pro"))
+            self.assertIn('const RO_LANG = "en";', pet.render_html("t", {}))
         with mock.patch.dict(os.environ, {"RO_LANG": "source"}):
-            self.assertIn('const RO_LANG = "source";', pet.render_html("t", {}, "pro"))
+            self.assertIn('const RO_LANG = "source";', pet.render_html("t", {}))
         with mock.patch.dict(os.environ, {"RO_LANG": "nonsense"}):
             self.assertEqual(pet.default_lang(), "en")
 
@@ -45,7 +45,7 @@ class LangPrefTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             rt = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "map.json"))
             self.assertTrue(rt.set_prefs({"lang": "ko"})["ok"])
-            self.assertIn('const RO_LANG = "ko";', pet.render_html(rt.token, rt.prefs(), "pro"))
+            self.assertIn('const RO_LANG = "ko";', pet.render_html(rt.token, rt.prefs()))
             self.assertFalse(rt.set_prefs({"lang": "source"})["ok"])   # 원문 모드는 설정으로 고를 수 없다
             self.assertEqual(rt.prefs()["lang"], "ko")
 
@@ -79,11 +79,15 @@ class TranslateTest(unittest.TestCase):
 
 class HostTest(unittest.TestCase):
     def test_panel_takes_focus_the_same_way_in_every_edition(self):
-        """P0-2(2026-11-29): mini도 상태창을 키 창으로 연다. 입력이 바로 먹고, 닫기는 window.blur 규칙 하나다."""
+        """P0-2(2026-11-29): mini도 상태창을 키 창으로 연다. 입력이 바로 먹고, 닫기는 window.blur 규칙 하나다.
+        2026-12-09: ro를 눌러도 쓰던 앱을 비활성으로 만들지 않는다(그 앱의 떠 있는 창이 그대로 남는다)."""
         fn = SWIFT.split("private func bringPanelForward()")[1].split("\n    }\n")[0]
         self.assertNotIn("miniEdition", fn)
-        self.assertIn("NSApp.activate(ignoringOtherApps: true)", fn)
+        self.assertNotIn("NSApp.activate(", fn)
         self.assertIn("panel.makeKeyAndOrderFront(nil)", fn)
+        palette = SWIFT.split("@objc private func openPalette()")[1].split("\n    }\n")[0]
+        self.assertNotIn("NSApp.activate(", palette)
+        self.assertIn("panel = FloatingPetPanel(\n            contentRect: rect,\n            styleMask: [.borderless, .nonactivatingPanel],", SWIFT)   # 앱 활성화 없이 키 창이 되는 전제
 
     def test_open_at_login_only_inside_the_app_bundle(self):
         self.assertIn("import ServiceManagement", SWIFT)

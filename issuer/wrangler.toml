@@ -1,4 +1,4 @@
-# ro pro 라이선스 발급기 배포 설정. 비밀값은 여기 쓰지 않고 `wrangler secret put 이름`으로 넣는다(issuer/worker.js 머리말).
+# 코스튬 발급기 배포 설정. 비밀값은 여기 쓰지 않고 `wrangler secret put 이름`으로 넣는다(issuer/worker.js 머리말).
 name = "ro-license-issuer"
 main = "worker.js"
 compatibility_date = "2026-11-01"
@@ -7,10 +7,8 @@ routes = [{ pattern = "license.getropet.com", custom_domain = true }]
 
 [vars]
 LICENSE_KID = "ro1"       # ro/license.py PUBLIC_KEYS에 넣은 kid와 같게
-POLAR_PRODUCT_IDS = "019cffa6-e87d-4dbb-a4d0-afca11e7f351,b6bdc9b1-6a76-4198-a084-8c8ee10915ad"
 POLAR_API = "https://api.polar.sh"        # 운영 API (테스트는 https://sandbox-api.polar.sh)
-POLAR_PRODUCT_YEARLY = "019cffa6-e87d-4dbb-a4d0-afca11e7f351"
-POLAR_PRODUCT_MONTHLY = "b6bdc9b1-6a76-4198-a084-8c8ee10915ad"
+POLAR_PRODUCT_COSTUME_WINTER = "88a7ff4d-2914-4e86-8b89-35e2fe9899b2"   # "ro Winter Set" 1회 결제 $4.99, private(2026-12-11 생성). 앱 COSTUME_PRICE와 같아야 한다
 SUCCESS_URL = "https://getropet.com/thanks/?checkout_id={CHECKOUT_ID}"
 
 # 앱이 스스로 키를 받아 가게 하는 저장소
@@ -23,3 +21,9 @@ id = "e0ab94b2198f4fba8c63505ba3c97032"
 binding = "SURVEY"
 database_name = "ro-survey"
 database_id = "9829ce57-3691-447b-b32f-930ad977c70f"
+
+# 실시간 비즈니스 허브 저장소(익명 웹 유입·스터디·코스튬 퍼널). HUB_ADMIN_TOKEN은 wrangler secret put으로 관리한다.
+[[d1_databases]]
+binding = "HUB_DB"
+database_name = "ro-hub"
+database_id = "f4cb5c29-f647-4a45-9e10-ffcdb28dbf27"
