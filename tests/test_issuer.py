@@ -47,15 +47,14 @@ process.stdout.write(JSON.stringify(out));
 SECRET = "whsec_" + "c2VjcmV0LWtleS1mb3ItdGVzdHMtb25seS0xMjM0NTY="
 OTHER_SECRET = "whsec_" + "b3RoZXItc2VjcmV0LWtleS1mb3ItdGVzdHMtMTIzNDU="
 ENV = {"POLAR_WEBHOOK_SECRET": SECRET, "LICENSE_SEED_HEX": SEED.hex(), "LICENSE_KID": "t1",
-       "POLAR_PRODUCT_IDS": "prod_pro"}
+       "POLAR_PRODUCT_COSTUME_WINTER": "prod_cos"}
 MAC = "ab" * 32   # 산 Mac의 설치 토큰 해시(시험용)
 
 
 def order(**over):
-    data = {"id": "ord_1", "status": "paid", "billing_reason": "subscription_create", "product_id": "prod_pro",
-            "subscription_id": "sub_1", "created_at": "2027-01-15T00:00:00Z",
-            "customer": {"email": "buyer@example.test"}, "metadata": {"ro_install": MAC},
-            "subscription": {"id": "sub_1", "current_period_end": "2028-01-15T00:00:00Z"}}
+    data = {"id": "ord_1", "status": "paid", "billing_reason": "purchase", "product_id": "prod_cos",
+            "subscription_id": None, "created_at": "2027-01-15T00:00:00Z",
+            "customer": {"email": "buyer@example.test"}, "metadata": {"ro_install": MAC}}
     data.update(over)
     return {"type": "order.paid", "timestamp": "2027-01-15T00:00:01Z", "data": data}
 
@@ -79,14 +78,12 @@ class IssuerTest(unittest.TestCase):
     def test_paid_order_makes_a_key_only_that_mac_accepts_and_mails_nothing(self):
         (res,) = self.run_cases([{"event": order()}])
         self.assertEqual((res["status"], res["mails"]), (202, []))
-        self.assertEqual((sorted(res["store"]), res["store"]["sub:sub_1"]), ([f"lic:{MAC}", "sub:sub_1"], MAC))
-        key = json.loads(res["store"][f"lic:{MAC}"])["key"]
-        p = license.parse(key, now=NOW, keys={"t1": PUB})
-        exp = 1831507200 + 14 * 86400  # 2028-01-15 + 14일 유예
-        self.assertEqual((p["id"], p["iat"], p["exp"], p["plan"], p["i"]), ("sub_1", 1799971200, exp, "pro", MAC))
+        self.assertEqual(sorted(res["store"]), [f"cos:{MAC}"])
+        key = json.loads(res["store"][f"cos:{MAC}"])["ord_1"]
+        want = {"v": 1, "kid": "t1", "id": "ord_1", "plan": "costume-winter", "iat": 1799971200, "exp": license.MAX_EXP, "i": MAC}
+        self.assertEqual(license.parse(key, now=NOW, keys={"t1": PUB}), want)
         # 같은 payload면 Python 발급 도구와 바이트까지 같은 키(재전송해도 같은 키)
-        self.assertEqual(key, license.encode({"v": 1, "kid": "t1", "id": "sub_1", "plan": "pro",
-                                              "iat": 1799971200, "exp": exp, "i": MAC}, SEED))
+        self.assertEqual(key, license.encode(want, SEED))
         for secret in ("buyer@example.test", key.split(".")[2], MAC):
             self.assertNotIn(secret, json.dumps(res["logs"]))          # 로그에 이메일·키·Mac 없음
         self.assertNotIn("buyer@example.test", json.dumps(res["store"]))
@@ -106,12 +103,12 @@ class IssuerTest(unittest.TestCase):
         self.assertFalse(any(r["store"] for r in res))
 
     def test_skips_without_a_key_but_acknowledges(self):
-        no_sub = order(subscription_id=None)
-        no_sub["data"].pop("subscription")
+        sub = order(product_id="prod_pro", subscription_id="sub_1",
+                    subscription={"id": "sub_1", "current_period_end": "2028-01-15T00:00:00Z"})
         res = self.run_cases([
             {"event": {**order(), "type": "order.refunded"}},
-            {"event": order(product_id="prod_other")},
-            {"event": no_sub},
+            {"event": sub},            # 없앤 pro 구독 주문은 받아도 아무것도 켜지 않는다
+            {"event": order(id=None)},
         ])
         self.assertEqual([r["status"] for r in res], [202] * 3)
         self.assertFalse(any(r["store"] for r in res))
@@ -180,13 +177,12 @@ TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE"  # 43자 base64url(시험�
 
 
 @unittest.skipUnless(shutil.which("node"), "node 필요")
-class AutoActivationTest(unittest.TestCase):
-    """자동 활성화(docs/SITE-PLAN.md): 앱이 연 결제에 설치 토큰 해시를 붙이고, 결제 뒤 앱이 키를 받아 간다."""
+class CostumeIssuerTest(unittest.TestCase):
+    """코스튬 겨울 세트(1회 결제): 앱이 연 결제에 설치 토큰 해시를 붙이고, 결제 뒤 산 Mac만 키를 받아 간다. 만료 없음."""
 
     def flow(self, steps, **env_over):
         import hashlib
         env = {**ENV, "POLAR_ACCESS_TOKEN": "test-not-real", "POLAR_API": "https://sandbox-api.polar.sh/",
-               "POLAR_PRODUCT_YEARLY": "prod_pro", "POLAR_PRODUCT_MONTHLY": "prod_pro_m",
                "SUCCESS_URL": "https://site.test/thanks/?checkout_id={CHECKOUT_ID}", **env_over}
         with tempfile.TemporaryDirectory() as d:
             h = Path(d) / "flow.mjs"
@@ -198,60 +194,56 @@ class AutoActivationTest(unittest.TestCase):
         res["H"] = hashlib.sha256(TOKEN.encode()).hexdigest()
         return res
 
-    def test_buy_then_app_picks_up_the_key_then_renewal_replaces_it(self):
-        H = __import__("hashlib").sha256(TOKEN.encode()).hexdigest()
-        first = order()
-        first["data"]["metadata"] = {"ro_install": H}
-        renewal = order(id="ord_2", metadata={"ro_install": "cd" * 32}, billing_reason="subscription_cycle", created_at="2028-01-15T00:00:00Z",
-                        subscription={"id": "sub_1", "current_period_end": "2029-01-15T00:00:00Z"})
-        res = self.flow([
-            {"path": "/license", "method": "POST", "body": json.dumps({"install": TOKEN}), "token": TOKEN},  # 사기 전엔 없음
-            {"path": f"/buy?plan=yearly&i={H}"},
-            {"webhook": first},
-            {"path": "/license", "method": "POST", "body": json.dumps({"install": TOKEN})},
-            {"webhook": renewal},  # 갱신은 주문에 뭐가 실려 와도 처음 산 Mac에 묶인다
-            {"path": "/license", "method": "POST", "body": json.dumps({"install": TOKEN})},
-        ])
-        s = res["out"]
-        self.assertEqual(s[0]["status"], 404)
-        self.assertEqual((s[1]["status"], s[1]["location"]), (302, "https://sandbox.polar.sh/checkout/abc"))
-        (call,) = res["polar"]
-        self.assertEqual(call["url"], "https://sandbox-api.polar.sh/v1/checkouts/")
-        self.assertEqual(call["body"]["metadata"], {"ro_install": H})        # 토큰 원본이 아니라 해시만 Polar로
-        self.assertEqual(call["body"]["products"], ["prod_pro"])
-        self.assertNotIn(TOKEN, json.dumps(call))
-        k1 = json.loads(s[3]["body"])["key"]
-        self.assertEqual(license.parse(k1, now=NOW, keys={"t1": PUB})["exp"], 1831507200 + 14 * 86400)
-        k2 = json.loads(s[5]["body"])["key"]
-        self.assertEqual(license.parse(k2, now=NOW, keys={"t1": PUB})["exp"], 1863129600 + 14 * 86400)
-        self.assertEqual({license.parse(k, now=NOW, keys={"t1": PUB})["i"] for k in (k1, k2)}, {H})
-        self.assertEqual(res["mails"], 0)                                      # 메일을 보내지 않는다
-        self.assertEqual(sorted(res["keys"]), sorted([f"lic:{H}", "sub:sub_1"]))
-        self.assertNotIn(TOKEN, json.dumps(res["keys"]))                      # KV에도 해시만
-
-    def test_renewal_without_metadata_finds_the_same_mac(self):
-        res = self.flow([{"webhook": order()}, {"webhook": order(metadata={}, subscription={"id": "sub_1", "current_period_end": "2029-01-15T00:00:00Z"})}])
-        self.assertEqual([o["status"] for o in res["out"]], [202, 202])
-        self.assertGreater(res["stored"][f"lic:{MAC}"], 1863129600)   # 갱신된 기한으로 바뀌었다
-
     def test_cannot_pay_without_a_mac(self):
-        res = self.flow([{"path": "/buy?plan=monthly"}, {"path": "/buy?plan=monthly&i="}])
+        res = self.flow([{"path": "/buy?plan=winter"}, {"path": "/buy?plan=winter&i="}])
         self.assertEqual([o["status"] for o in res["out"]], [400, 400])   # 켤 Mac을 모르면 돈을 받지 않는다
         self.assertEqual(res["polar"], [])
 
     def test_rejects_bad_requests(self):
         res = self.flow([
-            {"path": "/buy?plan=lifetime"},
-            {"path": "/buy?plan=yearly&i=not-a-hash"},
-            {"path": "/license", "method": "POST", "body": "nope"},
-            {"path": "/license", "method": "POST", "body": json.dumps({"install": "short"})},
-            {"path": "/license", "method": "GET"},
-            {"path": "/license", "method": "POST", "body": json.dumps({"install": TOKEN + "x" * 2000})},
+            {"path": f"/buy?plan=yearly&i={MAC}"},    # 없앤 pro 구독은 결제를 열지 않는다
+            {"path": f"/buy?plan=monthly&i={MAC}"},
+            {"path": "/buy?plan=winter&i=not-a-hash"},
+            {"path": "/costumes", "method": "POST", "body": "nope"},
+            {"path": "/costumes", "method": "POST", "body": json.dumps({"install": "short"})},
+            {"path": "/costumes", "method": "GET"},
+            {"path": "/costumes", "method": "POST", "body": json.dumps({"install": TOKEN + "x" * 2000})},
+            {"path": "/license", "method": "POST", "body": json.dumps({"install": TOKEN})},
         ])
-        self.assertEqual([o["status"] for o in res["out"]], [400, 400, 400, 400, 404, 413])
+        self.assertEqual([o["status"] for o in res["out"]], [400, 400, 400, 400, 400, 404, 413, 404])
         self.assertEqual(res["polar"], [])
-        res = self.flow([{"path": f"/buy?plan=yearly&i={MAC}"}], POLAR_ACCESS_TOKEN="")
+        res = self.flow([{"path": f"/buy?plan=winter&i={MAC}"}], POLAR_ACCESS_TOKEN="")
         self.assertEqual(res["out"][0]["status"], 503)
+
+
+    def test_buy_then_app_picks_up_a_forever_costume_key(self):
+        H = __import__("hashlib").sha256(TOKEN.encode()).hexdigest()
+        res = self.flow([
+            {"path": "/costumes", "method": "POST", "body": json.dumps({"install": TOKEN}), "token": TOKEN},
+            {"path": f"/buy?plan=winter&i={H}"},
+            {"webhook": order(metadata={"ro_install": H})},
+            {"webhook": order(metadata={"ro_install": H})},   # 같은 주문을 다시 받아도 한 번만
+            {"path": "/costumes", "method": "POST", "body": json.dumps({"install": TOKEN})},
+        ])
+        s = res["out"]
+        self.assertEqual([s[0]["status"], s[1]["status"], s[2]["status"], s[3]["status"]], [404, 302, 202, 202])
+        self.assertEqual(res["polar"][0]["body"]["products"], ["prod_cos"])
+        self.assertEqual(res["polar"][0]["body"]["metadata"], {"ro_install": H})
+        keys = json.loads(s[4]["body"])["keys"]
+        self.assertEqual(len(keys), 1)
+        p = license.parse(keys[0], now=NOW, keys={"t1": PUB}, plans=("costume-winter",))
+        self.assertEqual((p["plan"], p["i"], p["exp"], p["id"]), ("costume-winter", H, 253402300799, "ord_1"))
+        self.assertEqual(res["mails"], 0)
+        self.assertNotIn(TOKEN, json.dumps([res["polar"], res["keys"]]))   # Polar와 KV에는 해시만
+        self.assertEqual(sorted(res["keys"]), [f"cos:{H}"])
+        self.assertIsNone(res["stored"].get(f"cos:{H}"))                # 만료 없이 보관(expiration 없음)
+
+    def test_costume_needs_a_configured_product_and_a_mac(self):
+        res = self.flow([{"path": f"/buy?plan=winter&i={MAC}"}], POLAR_PRODUCT_COSTUME_WINTER="")       # 상품 id가 비어 있으면 결제를 열지 않는다
+        self.assertEqual(res["out"][0]["status"], 400)
+        res = self.flow([{"webhook": order(metadata={})}, {"webhook": order(id=None)}])
+        self.assertEqual([o["status"] for o in res["out"]], [202, 202])
+        self.assertEqual(res["keys"], [])
 
 
 if __name__ == "__main__":

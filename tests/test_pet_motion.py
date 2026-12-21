@@ -529,6 +529,55 @@ class ShakeTest(MotionBase):
         self.assertEqual(shapes, {"squint"})
 
 
+class DanceTest(MotionBase):
+    """음악 춤(docs/MUSIC-MOTION-DESIGN.md): 500ms에 6포즈, 머리 좌우 6u, 층은 겹치지 않고 바닥은 고정."""
+
+    def dancing(self, reduced=False):
+        pg = self.page(reduced)
+        pg.evaluate("window.onHostAmbient({music: true})")
+        return pg
+
+    def test_head_loops_in_500ms_without_overlap_and_base_stays(self):
+        pg = self.dancing()
+        got = pg.evaluate("""() => {
+          const an = document.getAnimations().filter(a => /^musicSway/.test(a.animationName));
+          const xs = [], spots = new Set(); let gap = 1e9;
+          for (let t = 0; t < 500; t += 10) {
+            an.forEach(a => { a.pause(); a.currentTime = t; });
+            const [h, b, s] = [layerHead, layerBody, layerBase].map(e => e.getBoundingClientRect());
+            xs.push(h.left - s.left); spots.add(`${s.left},${s.top}`);
+            gap = Math.min(gap, b.top - h.bottom, s.top - b.bottom);
+          }
+          return { periods: an.map(a => a.effect.getTiming().duration), span: Math.max(...xs) - Math.min(...xs),
+                   u: layerHead.offsetHeight / 8, gap, spots: spots.size };
+        }""")
+        self.assertEqual(got["periods"], [500, 500])
+        self.assertAlmostEqual(got["span"], 6 * got["u"], delta=1)
+        self.assertGreater(got["gap"], 0)
+        self.assertEqual(got["spots"], 1)
+
+    def test_reduced_motion_does_not_dance(self):
+        pg = self.dancing(reduced=True)
+        self.assertEqual(pg.evaluate("getComputedStyle(layerHead).animationName"), "none")
+
+    def test_native_glass_follows_the_dance(self):
+        # 유리 재질은 호스트가 층 뒤에 따로 그린다. 읽는 간격이 포즈보다 길면 유리가 뒤처진다
+        pg = self.dancing()
+        stale = pg.evaluate("""async () => {
+          let head = null;
+          notifyHost = m => { if (m.type === "glass" && m.on) head = m.rects[0]; };
+          materialMode = "glass"; window.setNativeGlass("liquid");
+          await new Promise(r => setTimeout(r, 300));
+          let miss = 0;
+          for (let i = 0; i < 80; i++) {
+            await new Promise(r => setTimeout(r, 13));
+            if (!head || Math.abs(head[0] - layerHead.getBoundingClientRect().left) > 1) miss++;
+          }
+          return miss / 80;
+        }""")
+        self.assertLess(stale, 0.3)
+
+
 class LiveInputTest(MotionBase):
     """실제 마우스 입력 → 모션 엔진 → DOM (rAF 구동, 가짜 시계 없음)."""
 
@@ -545,6 +594,18 @@ class LiveInputTest(MotionBase):
     def center(self, pg):
         b = pg.locator("#layerHead").bounding_box()
         return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+
+    def test_keyboard_open_moves_focus_into_panel_and_esc_returns_it(self):
+        # 상태창은 DOM에서 펫보다 앞에 있다. 펫에서 Enter로 열면 Tab이 문서 밖으로 나가지 않게 포커스를 창 안으로 옮기고,
+        # Esc로 닫으면 연 자리(펫)로 돌려준다(WCAG 2.4.3, 2026-12-09 감사)
+        pg = self.live()
+        pg.focus("#petWrap")
+        pg.keyboard.press("Enter")
+        pg.wait_for_timeout(200)
+        self.assertTrue(pg.evaluate("bubble.contains(document.activeElement)"))
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(200)
+        self.assertEqual(pg.evaluate("document.activeElement.id"), "petWrap")
 
     def test_quick_tap_squashes_then_happy_eyes_and_opens_bubble(self):
         pg = self.live()
@@ -653,19 +714,16 @@ class IdleTest(MotionBase):
           setBubbleOpen(false);
           const before = bubble.innerHTML;
           applyState({mood: 'recording', counts: {today_records: 7, today_events: 9},
-            project_names: ['idle-test'], ambient: {focus: true, held: 2, attention: true, label: '7건'},
-            recent_logs: [{summary: '새 기록', ts: '12:34'}],
-            timeline: [{summary: '새 타임라인', kind_label: '기록', ts: '12:34'}]});
+            ambient: {focus: true, held: 2, attention: true, label: '7건'},
+            recent_logs: [{summary: '새 기록', ts: '12:34'}]});
           const unchanged = bubble.innerHTML === before;
           const petUpdated = petWrap.classList.contains('mood-recording') && !attnDot.hidden;
-          const paletteReady = projectNames.includes('idle-test') && ambient.focus;
           setBubbleOpen(true);
-          return {unchanged, petUpdated, paletteReady,
+          return {unchanged, petUpdated,
             focus: String(ambient.focus)};
         }""")
         self.assertTrue(result['unchanged'])
         self.assertTrue(result['petUpdated'])
-        self.assertTrue(result['paletteReady'])
         self.assertEqual(result['focus'], 'true')
         pg.context.close()
 

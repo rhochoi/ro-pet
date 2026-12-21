@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from html.parser import HTMLParser
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import unittest
@@ -286,21 +285,6 @@ console.log(JSON.stringify({ gazeMs, pressMs, gaze: pet.dataset.gaze, motion: pe
             self.assertEqual(res["gaze"], "active")
             self.assertEqual(res["motion"], "press")
             self.assertEqual(res["eyes"], "squint")
-
-    def test_existing_design_edition_harden_and_payment_suites_pass_100pct(self) -> None:
-        from tests import test_design_system, test_harden, test_payment_ui, test_pet_edition
-
-        loader = unittest.TestLoader()
-        suite = unittest.TestSuite()
-        for mod in (test_design_system, test_pet_edition, test_harden, test_payment_ui):
-            suite.addTests(loader.loadTestsFromModule(mod))
-        result = unittest.TestResult()
-        suite.run(result)
-        self.assertTrue(
-            result.wasSuccessful(),
-            f"Dependent suites had failures/errors: failures={result.failures}, errors={result.errors}",
-        )
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,36 +1,70 @@
-// ro pro 라이선스 발급기(Cloudflare Workers). docs/SITE-PLAN.md P3 + '자동 활성화'.
-//   POST /polar/webhook  Polar order.paid → 서명 검사 → 산 Mac에 묶은 오프라인 키(ro/license.py) 서명 → KV 보관
-//   GET  /buy            ?plan=yearly|monthly&i=<설치 토큰의 SHA-256 hex> → Polar 결제 세션을 만들어 결제창으로 보낸다
-//   POST /license        {"install": <설치 토큰>} → 그 Mac 몫의 최신 키(없으면 404). 앱이 이 Mac에서 다시 서명을 검사한다
-//   POST /survey         사용자가 "이 답만 보내기"를 누른 말풍선 질문 답 한 건(ro/bubbleq.py 레코드) → D1 SURVEY에 한 줄. 설치 토큰·IP·기기 값은 받지도 저장하지도 않는다
+// ro 코스튬 발급기 + 실시간 비즈니스 허브(Cloudflare Workers).
+//   POST /polar/webhook  Polar 웹훅 → 서명 검사 → 코스튬 키 발급(KV) + 익명 결제/환불 집계(HUB_DB)
+//   GET  /buy            ?plan=winter&i=<설치 토큰의 SHA-256 hex> → Polar 결제 세션 + 익명 퍼널 집계
+//   POST /costumes       {"install": <설치 토큰>} → 그 Mac이 산 코스튬 세트 키 목록(없으면 404)
+//   POST /survey         사용자가 "이 답만 보내기"를 누른 말풍선 질문 답 한 건 → D1 SURVEY(ro-survey)
+//   POST /metrics        익명 일별 웹 방문·다운로드·훅 집계 → D1 HUB_DB(ro-hub)
+//   POST /study          익명 60초 블라인드 쌍대비교 집계 → D1 HUB_DB(ro-hub)
+//   GET  /hub            실시간 비즈니스 허브 대시보드 UI (noindex, 쿠키 0)
+//   GET  /hub/api/summary  Bearer HUB_ADMIN_TOKEN 인증 실시간 집계 JSON(HUB_DB + SURVEY 통합)
 //
 // 비밀값(wrangler secret put, 저장소·로그 금지):
 //   POLAR_WEBHOOK_SECRET  Polar 웹훅 비밀(whsec_…, 2026-09-08 이후 만든 Standard Webhooks 방식)
 //   POLAR_ACCESS_TOKEN    Polar 조직 액세스 토큰(checkouts:write)
-//   LICENSE_SEED_HEX      scripts/license-tool.py keygen이 만든 개인 시드(hex 64자)
-// 일반 설정(wrangler.toml [vars]): LICENSE_KID, POLAR_PRODUCT_IDS, POLAR_API, POLAR_PRODUCT_YEARLY,
-//   POLAR_PRODUCT_MONTHLY, SUCCESS_URL. KV 바인딩: LICENSES(없으면 발급하지 않고 오류를 낸다)
+//   LICENSE_SEED_HEX      Ed25519 개인 시드(hex 64자)
+//   HUB_ADMIN_TOKEN       실시간 허브(/hub/api/summary) 관리자 Bearer 토큰
+// 일반 설정(wrangler.toml [vars]): LICENSE_KID, POLAR_API, POLAR_PRODUCT_COSTUME_WINTER(코스튬 겨울 세트, 1회 결제 $4.99),
+//   SUCCESS_URL. KV 바인딩: LICENSES(필수). D1 바인딩: SURVEY(ro-survey), HUB_DB(ro-hub)
 //
-// 설치 토큰 원본은 /license 요청 본문에만 온다(URL·로그·Polar에 안 남김). KV와 Polar에는 SHA-256만 둔다.
+// 설치 토큰 원본은 /costumes 요청 본문에만 온다(URL·로그·Polar에 안 남김). KV와 Polar에는 SHA-256만 둔다.
 // 로그에는 웹훅 id·이벤트 종류·결과만 남긴다. 키·토큰은 남기지 않고, 이메일 주소는 읽지도 않는다(원칙 2).
-// pro는 산 Mac 한 대에서만 켜진다(사용자 결정 2026-11-25). 키를 메일로 보내지 않는다.
+
+import {
+  extractCommerceSignal,
+  getHubSummary,
+  hubCorsHeaders,
+  recordFunnelEvent,
+  recordMetric,
+  recordStudy,
+} from "./hub.js";
+import { renderHubHtml } from "./hub_ui.js";
 
 const DOMAIN = new TextEncoder().encode("ro-license-v1\n");
-const GRACE_SECONDS = 14 * 86400;   // 결제 기간 끝 + 14일 유예(기획서 '구독 + 오프라인 키 설계')
 const TOLERANCE_SECONDS = 5 * 60;   // Standard Webhooks 권장 시각 허용 범위
 const MAX_BODY = 256 * 1024;
 const PKCS8_ED25519_PREFIX = "302e020100300506032b657004220420";
 const HASH_RE = /^[0-9a-f]{64}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;     // 32바이트 base64url(패딩 없음)
-const KEEP_AFTER_EXP = 30 * 86400;          // 키가 만료된 뒤에도 30일은 KV에 둔다(늦게 켠 Mac)
+const MAX_EXP = 253402300799;               // 9999-12-31(ro/license.py MAX_EXP). 코스튬은 한 번 사면 끝나지 않는다
+// 코스튬 세트: /buy의 plan → 키의 plan. 상품 id는 env.POLAR_PRODUCT_COSTUME_<세트 대문자>
+const COSTUME_SETS = { winter: "costume-winter" };
+const costumeProduct = (env, set) => env[`POLAR_PRODUCT_COSTUME_${set.toUpperCase()}`] || "";
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (request.method === "OPTIONS" && (url.pathname === "/metrics" || url.pathname === "/study")) {
+      return new Response(null, { status: 204, headers: hubCorsHeaders(env) });
+    }
     if (request.method === "POST" && url.pathname === "/polar/webhook") return webhook(request, env);
     if (request.method === "GET" && url.pathname === "/buy") return buy(url, env);
-    if (request.method === "POST" && url.pathname === "/license") return fetchLicense(request, env);
+    if (request.method === "POST" && url.pathname === "/costumes") return fetchCostumes(request, env);
     if (request.method === "POST" && url.pathname === "/survey") return survey(request, env);
+    if (request.method === "POST" && url.pathname === "/metrics") return recordMetric(request, env);
+    if (request.method === "POST" && url.pathname === "/study") return recordStudy(request, env);
+    if (request.method === "GET" && (url.pathname === "/hub" || url.pathname === "/hub/")) {
+      return new Response(renderHubHtml(), {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+          "X-Robots-Tag": "noindex, nofollow",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+    if (request.method === "GET" && url.pathname === "/hub/api/summary") return getHubSummary(request, env);
     return new Response("not found", { status: 404 });
   },
 };
@@ -45,20 +79,23 @@ async function webhook(request, env) {
     }
     let event;
     try { event = JSON.parse(body); } catch { return new Response("bad json", { status: 400 }); }
+    const commerce = extractCommerceSignal(event, env, COSTUME_SETS);
+    if (commerce && commerce.stage !== "order_paid") {
+      try { await recordFunnelEvent(env, commerce); } catch { /* analytics must never block webhooks */ }
+    }
     const grant = extractGrant(event, env);
     if (!grant.ok) {
-      // 다시 보내도 결과가 같으므로 2xx로 받는다(Polar는 실패 10번 연속이면 엔드포인트를 끈다). 필요하면 license-tool로 수동 발급
+      // 다시 보내도 결과가 같으므로 2xx로 받는다(Polar는 실패 10번 연속이면 엔드포인트를 끈다).
       log(hookId, event && event.type, grant.reason);
       return new Response(null, { status: 202 });
     }
-    const mac = await macFor(env, grant);
-    if (!mac) {
-      // 어느 Mac인지 모르면 켤 수 없다. /buy가 막으므로 정상 경로에선 오지 않는다. 로그를 보고 환불하거나 수동 처리한다
-      log(hookId, event.type, "PAID WITHOUT MAC");
-      return new Response(null, { status: 202 });
+    // 코스튬은 결제 세션에 붙인 Mac에만 준다. /buy가 막으므로 정상 경로에선 Mac이 늘 있다. 로그를 보고 환불하거나 수동 처리한다
+    if (!grant.install) { log(hookId, event.type, "PAID WITHOUT MAC"); return new Response(null, { status: 202 }); }
+    await keepCostume(env, grant, await issueKey(grant, grant.install, env));   // 실패하면 예외 → 500 → Polar가 다시 보낸다(같은 주문이면 같은 키)
+    if (commerce && commerce.stage === "order_paid") {
+      try { await recordFunnelEvent(env, commerce); } catch { /* analytics must never block costume issuance */ }
     }
-    await keepForMac(env, grant, mac, await issueKey(grant, mac, env));   // 실패하면 예외 → 500 → Polar가 다시 보낸다(같은 주문이면 같은 키)
-    log(hookId, event.type, "issued");
+    log(hookId, event.type, "costume issued");
     return new Response(null, { status: 202 });
 }
 
@@ -67,23 +104,34 @@ async function sha256Hex(text) {
   return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** 이 주문이 켤 Mac(설치 토큰 해시). 구독은 처음 산 Mac에 묶인다: 갱신 주문도 구독 id로 그 Mac을 찾는다. */
-async function macFor(env, grant) {
+/** 코스튬 키를 그 Mac 몫으로 영구 보관한다. 주문 id로 묶어 같은 주문을 다시 받아도 한 번만 남는다. */
+async function keepCostume(env, grant, key) {
   if (!env.LICENSES) throw new Error("issuer is not configured");
-  return (await env.LICENSES.get(`sub:${grant.subId}`)) || grant.install;   // install은 extractGrant가 형식을 봤다
+  const k = `cos:${grant.install}`;
+  const kept = JSON.parse((await env.LICENSES.get(k)) || "{}");
+  kept[grant.id] = key;
+  await env.LICENSES.put(k, JSON.stringify(kept));
 }
 
-/** 앱이 스스로 받아 가게 그 Mac 몫으로 KV에 둔다(같은 주문이면 같은 키라 다시 써도 같다). */
-async function keepForMac(env, grant, h, key) {
-  const expiration = grant.exp + KEEP_AFTER_EXP;
-  await env.LICENSES.put(`lic:${h}`, JSON.stringify({ key, exp: grant.exp }), { expiration });
-  await env.LICENSES.put(`sub:${grant.subId}`, h, { expiration });
+/** 앱이 이 Mac이 산 코스튬 세트 키를 받아 간다. 토큰 원본은 본문으로만 받고 해시로 찾는다. */
+export async function fetchCostumes(request, env) {
+  const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
+  const raw = await request.text();
+  if (raw.length > 1024) return new Response("{}", { status: 413, headers });
+  let install;
+  try { install = JSON.parse(raw).install; } catch { return new Response("{}", { status: 400, headers }); }
+  if (typeof install !== "string" || !TOKEN_RE.test(install)) return new Response("{}", { status: 400, headers });
+  if (!env.LICENSES) return new Response("{}", { status: 404, headers });
+  const kept = await env.LICENSES.get(`cos:${await sha256Hex(install)}`);
+  if (!kept) return new Response("{}", { status: 404, headers });
+  try { await recordFunnelEvent(env, { stage: "costume_fetch", detail: "active" }); } catch { /* non-blocking */ }
+  return new Response(JSON.stringify({ keys: Object.values(JSON.parse(kept)) }), { status: 200, headers });
 }
 
 /** 앱(또는 사이트 버튼)에서 온 구매 시작: 설치 토큰 해시를 붙인 Polar 결제 세션을 만들어 그리로 보낸다. */
 export async function buy(url, env) {
   const plan = url.searchParams.get("plan");
-  const product = plan === "yearly" ? env.POLAR_PRODUCT_YEARLY : plan === "monthly" ? env.POLAR_PRODUCT_MONTHLY : null;
+  const product = Object.hasOwn(COSTUME_SETS, plan || "") ? costumeProduct(env, plan) : "";
   if (!product) return new Response("unknown plan", { status: 400 });
   const install = url.searchParams.get("i");
   if (install === null || !HASH_RE.test(install)) return new Response("bad install", { status: 400 });
@@ -97,22 +145,8 @@ export async function buy(url, env) {
   if (!res.ok) { log("-", "buy", `polar ${res.status}`); return new Response("checkout unavailable", { status: 502 }); }
   const checkout = await res.json();
   if (typeof checkout.url !== "string" || !checkout.url.startsWith("https://")) return new Response("checkout unavailable", { status: 502 });
+  try { await recordFunnelEvent(env, { stage: "buy_click", detail: plan }); } catch { /* non-blocking */ }
   return new Response(null, { status: 302, headers: { Location: checkout.url, "Cache-Control": "no-store" } });
-}
-
-/** 앱이 자기 몫의 최신 키를 받아 간다. 토큰 원본은 본문으로만 받고 해시로 찾는다. */
-export async function fetchLicense(request, env) {
-  const headers = { "Content-Type": "application/json", "Cache-Control": "no-store" };
-  const raw = await request.text();
-  if (raw.length > 1024) return new Response("{}", { status: 413, headers });
-  let install;
-  try { install = JSON.parse(raw).install; } catch { return new Response("{}", { status: 400, headers }); }
-  if (typeof install !== "string" || !TOKEN_RE.test(install)) return new Response("{}", { status: 400, headers });
-  if (!env.LICENSES) return new Response("{}", { status: 404, headers });
-  const kept = await env.LICENSES.get(`lic:${await sha256Hex(install)}`);
-  if (!kept) return new Response("{}", { status: 404, headers });
-  const { key } = JSON.parse(kept);
-  return new Response(JSON.stringify({ key }), { status: 200, headers });
 }
 
 function log(hookId, type, result) {
@@ -161,36 +195,29 @@ const toSeconds = (iso) => {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 };
 
-/**
- * order.paid 웹훅에서 발급에 필요한 값만 뽑는다. 첫 구독 결제와 갱신 결제 모두 order.paid가 온다.
- * 확인 필요(2026-11-19 공식 예시 페이로드를 못 열었다): data.subscription.current_period_end,
- * data.subscription_id, data.product_id, data.created_at 경로. P3 완료 조건인 샌드박스 실제 웹훅으로 맞춘다.
- */
+/** order.paid 웹훅에서 발급에 필요한 값만 뽑는다. 코스튬 세트: 1회 결제, 만료 없음. 그 밖의 상품은 무시한다. */
 export function extractGrant(event, env = {}) {
   if (!event || event.type !== "order.paid" || !event.data || typeof event.data !== "object") {
     return { ok: false, reason: "ignored event" };
   }
   const o = event.data;
-  const allowed = String(env.POLAR_PRODUCT_IDS || "").split(",").map((s) => s.trim()).filter(Boolean);
   const productId = o.product_id ?? (o.product && o.product.id);
-  if (allowed.length && !allowed.includes(productId)) return { ok: false, reason: "other product" };
-  const subId = o.subscription_id ?? (o.subscription && o.subscription.id);
-  const periodEnd = toSeconds(o.subscription && o.subscription.current_period_end);
-  if (!subId || !periodEnd) return { ok: false, reason: "not a subscription order" };   // pro는 구독만 판다
+  const set = Object.keys(COSTUME_SETS).find((x) => costumeProduct(env, x) && productId === costumeProduct(env, x));
+  if (!set) return { ok: false, reason: "other product" };
+  if (!o.id) return { ok: false, reason: "no order id" };
+  const tag = o.metadata && o.metadata.ro_install;
   const iat = toSeconds(o.created_at) ?? toSeconds(event.timestamp) ?? Math.floor(Date.now() / 1000);
-  // 결제 세션에 붙인 설치 토큰 해시(첫 결제). 갱신 주문엔 없을 수 있어 구독 id로도 찾는다(macFor)
-  const tagged = (o.metadata && o.metadata.ro_install) || (o.subscription && o.subscription.metadata && o.subscription.metadata.ro_install);
-  const install = typeof tagged === "string" && /^[0-9a-f]{64}$/.test(tagged) ? tagged : null;
   // iat·exp가 주문에서 정해지므로 같은 주문을 다시 받아도 같은 키가 나온다(Ed25519는 결정적 서명)
-  return { ok: true, id: String(subId).slice(0, 128), subId: String(subId).slice(0, 128), install, iat, exp: periodEnd + GRACE_SECONDS };
+  return { ok: true, plan: COSTUME_SETS[set], id: String(o.id).slice(0, 128),
+    install: typeof tag === "string" && HASH_RE.test(tag) ? tag : null, iat, exp: MAX_EXP };
 }
 
 /** ro/license.py encode와 같은 바이트: 키 정렬·공백 없는 JSON, 서명 = Ed25519(DOMAIN + payload) */
-export async function issueKey({ id, iat, exp }, i, env) {
+export async function issueKey({ id, iat, exp, plan }, i, env) {
   const kid = env.LICENSE_KID;
   const seed = hexToBytes(env.LICENSE_SEED_HEX || "");
   if (!kid || seed.length !== 32) throw new Error("issuer is not configured");
-  const payload = { exp, i, iat, id, kid, plan: "pro", v: 1 };   // 알파벳 순서(Python sort_keys와 같게)
+  const payload = { exp, i, iat, id, kid, plan, v: 1 };   // 알파벳 순서(Python sort_keys와 같게)
   const body = enc(JSON.stringify(payload));
   const msg = new Uint8Array(DOMAIN.length + body.length);
   msg.set(DOMAIN);

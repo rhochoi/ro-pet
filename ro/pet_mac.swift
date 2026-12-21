@@ -25,7 +25,9 @@ final class FloatingPetPanel: NSPanel {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if super.performKeyEquivalent(with: event) { return true }
         guard event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
-              let key = event.charactersIgnoringModifiers?.lowercased(), let action = Self.editKeys[key] else { return false }
+              // 한글 자판이면 charactersIgnoringModifiers가 "ㅍ"처럼 온다. ⌘를 붙인 characters는 "v"다(실측 2026-12-15)
+              let action = [event.characters, event.charactersIgnoringModifiers].compactMap({ $0.flatMap { Self.editKeys[$0.lowercased()] } }).first
+        else { return false }
         return NSApp.sendAction(Selector((action)), to: nil, from: self)
     }
 
@@ -102,7 +104,7 @@ enum NativeGlass {
 
     /// 알약 모양(높이의 절반 반지름)으로 frame에 맞추고, 중심을 축으로 rotation도(웹 화면의 시계 방향)만큼 돌린다.
     /// 부모가 뒤집힌 좌표(아래로 +y)라 양수 회전이 화면에서 시계 방향이 되어 CSS rotate와 같은 방향이다. dark면 연기 낀 유리
-    static func shape(_ v: NSView, frame: NSRect, rotation: CGFloat, alpha: CGFloat, dark: Bool, tint: NSColor?) {
+    static func shape(_ v: NSView, frame: NSRect, rotation: CGFloat, alpha: CGFloat, dark: Bool) {
         let appearance: NSAppearance.Name = dark ? .darkAqua : .aqua
         if v.appearance?.name != appearance { v.appearance = NSAppearance(named: appearance) }
         let previous = geometry.object(forKey: v)
@@ -118,7 +120,7 @@ enum NativeGlass {
         if #available(macOS 26.0, *), let g = v as? NSGlassEffectView {
             if g.style != .clear { g.style = .clear }  // 뒤가 또렷이 비치고 가장자리에서 휘는 투명 유리
             if g.cornerRadius != frame.height / 2 { g.cornerRadius = frame.height / 2 }
-            let color = tint?.withAlphaComponent(0.46) ?? (dark ? NSColor.black.withAlphaComponent(0.28) : nil)
+            let color = dark ? NSColor.black.withAlphaComponent(0.28) : nil
             if g.tintColor != color { g.tintColor = color }
             return
         }
@@ -166,13 +168,6 @@ enum NativeGlass {
             NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2).fill()
             return true
         }
-    }
-
-    static func tintColor(_ hex: String?) -> NSColor? {
-        guard let hex = hex, hex.range(of: "^#[0-9A-Fa-f]{6}$", options: .regularExpression) != nil,
-              let rgb = UInt32(hex.dropFirst(), radix: 16) else { return nil }
-        return NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255,
-                       green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }
 }
 
@@ -399,7 +394,7 @@ func shouldAlertOverheat(app: String?, today: String, memoDay: String?, muted: B
 // MARK: - 메뉴 언어. 기본은 영어, 설정(메뉴의 Language)에서 한국어로 바꾼다. 웹 화면이 저장된 값을 알려 준다
 var roLang = "en"
 let roKorean: [String: String] = [
-    "Open panel": "열어보기", "Close panel": "패널 닫기", "Command palette (⌥R)": "명령 팔레트 (⌥R)",
+    "Open panel": "열어보기", "Close panel": "닫기",
     "Idle": "평소", "Recording": "기록", "Focus": "집중", "Attention": "주의", "Discovery": "발견", "Resolved": "해결",
     "Expression": "표정", "Motion": "동작", "Reactions": "앱 반응",
     "Breathe": "숨쉬기", "Look around": "두리번", "Walk": "걷기", "Think": "생각", "Startle": "깜짝", "Drowsy": "꾸벅",
@@ -407,32 +402,27 @@ let roKorean: [String: String] = [
     "Success": "성공", "Failure": "실패", "Open": "앱 열림", "Mail": "메일", "Message": "메시지",
     "Preview expressions & motion": "표정·동작 미리보기", "Material": "재질", "Clay": "클레이", "Glass": "글래스",
     "Size": "크기", "Small": "작게", "Medium": "보통", "Big": "크게",
-    "Panel color": "패널 색상", "System": "자동", "Light": "라이트", "Dark": "다크",
-    "Language": "언어", "Wander": "살짝 걸어다니기", "Stop walking": "걷기 멈추기", "ro is updating": "ro가 새 모습으로 바뀌는 중이에요", "Restarting in a moment": "곧 다시 켜져요", "Walk again": "다시 걷기", "Open at login": "로그인 시 자동 실행",
-    "Turn on focus mode": "방해 금지 켜기", "Turn off focus mode": "방해 금지 끄기",
-    "Bring to desktop": "데스크톱으로 꺼내기", "Send to menu bar": "메뉴 막대에 올려두기",
-    "Call to bottom right": "오른쪽 아래로 부르기", "Check for updates…": "업데이트 확인…", "Quit ro pet": "ro 종료",
-    "Relaxed": "여유", "Steady": "보통", "Busy": "바쁨", "Overheating": "과열",
-    "Loading today's records": "불러오는 중", "Measuring CPU": "CPU 측정 중",
+    "Panel color": "패널 색상", "Wardrobe…": "옷장…", "System": "자동", "Light": "라이트", "Dark": "다크",
+    "Language": "언어", "Notice my pauses": "쉬는 틈 알아채기", "Wander": "살짝 걸어다니기", "Stop walking": "걷기 멈추기", "ro is updating": "ro를 업데이트하고 있어요", "Restarting in a moment": "곧 다시 켜져요", "Walk again": "다시 걷기", "Open at login": "로그인할 때 자동으로 켜기",
+    "Bring to desktop": "바탕화면으로 꺼내기", "Send to menu bar": "메뉴 막대에 올려두기",
+    "Call to bottom right": "오른쪽 아래로 부르기", "Send feedback…": "의견 보내기…", "Check for updates…": "업데이트 확인…", "Quit ro": "ro 종료",
+    "Relaxed": "여유", "Steady": "보통", "Busy": "바쁨", "Overheating": "아주 바쁨",
+    "Measuring CPU": "CPU 측정 중",
     // BQ-STRINGS-BEGIN
     "ro's questions": "ro의 질문", "Ask me things sometimes": "가끔 물어보기", "Show my answers…": "내 답 보기…",
     "Export my answers…": "내 답 내보내기…", "Erase my answers…": "내 답 지우기…",
     "Erase every saved answer? This can't be undone.": "저장된 답을 모두 지울까요? 되돌릴 수 없어요.",
-    "Erase": "지우기", "Keep them": "그대로 두기", "No saved answers yet.": "저장된 답이 없어요.",
+    "Erase": "지우기", "No saved answers yet.": "저장된 답이 없어요.",
+    "Use Export my answers… to see the full saved records.": "저장한 기록 전체는 ‘내 답 내보내기…’에서 볼 수 있어요.",
     // BQ-STRINGS-END
     "Moved to the menu bar": "메뉴 막대로 옮겼어요", "Drag the icon down to bring it back": "아이콘을 아래로 끌면 다시 나와요",
     "The menu bar is full": "메뉴 막대에 자리가 없어요",
-    "The icon would hide behind the notch, so ro stayed on the desktop": "아이콘이 노치에 가려져서 데스크톱에 남겨 뒀어요",
+    "The icon would hide behind the notch, so ro stayed on the desktop": "메뉴 막대 아이콘이 노치에 가려져서 ro를 바탕화면에 남겨 뒀어요",
     "Your Mac is struggling": "Mac이 버거워해요", "Open Activity Monitor": "활성 상태 보기 열기", "Not today": "오늘은 그만",
     "Could not change the login setting": "로그인 설정을 바꾸지 못했어요",
     "Check System Settings › General › Login Items": "시스템 설정 › 일반 › 로그인 항목에서 확인해 주세요",
-    "Get pro…": "pro 받기…", "Get ro pro": "ro pro 받기",
-    "Turn pro on automatically after I pay": "결제하면 자동으로 pro 켜기",
-    "Pay in your browser. When the payment goes through, ro turns pro on by itself, on this Mac only.":
-        "브라우저에서 결제하세요. 결제가 끝나면 ro가 알아서 이 Mac에서만 pro를 켜요.",
-    "Yearly · $24": "연간 · $24", "Monthly · $3": "월간 · $3", "Could not start the purchase": "구매를 시작하지 못했어요",
     "Cancel": "취소",
-    "Could not reach ro. Quit and reopen the pet, then try again.": "ro에 연결하지 못했어요. 펫을 종료했다가 다시 열고 해 보세요.",
+    "Updated to %@.": "%@ 버전으로 업데이트했어요.",
 ]
 func L(_ en: String) -> String { roLang == "ko" ? (roKorean[en] ?? en) : en }
 
@@ -448,6 +438,30 @@ func petCompactSize(_ name: String) -> NSSize {
 /// 크기를 바꿀 때 펫이 앉은 아래·오른쪽 모서리를 그대로 두는 새 원점
 func petResizeOrigin(frame: NSRect, newSize: NSSize) -> NSPoint {
     NSPoint(x: frame.maxX - newSize.width, y: frame.minY)
+}
+
+/// 화면 좌표의 ro 몸통. 펫 창은 투명 여백이 커서 말풍선은 창이 아니라 몸통을 기준으로 둔다.
+/// hit은 웹이 알려 준 몸통 자리(창 왼쪽 위 기준, 사방 10pt 여유 포함 — pet.js reportHit). 아직 없으면 창 전체
+func petBodyRect(panel: NSRect, hit: NSRect?) -> NSRect {
+    guard let b = hit?.insetBy(dx: 10, dy: 10), !b.isEmpty else { return panel }
+    return NSRect(x: panel.minX + b.minX, y: panel.maxY - b.maxY, width: b.width, height: b.height)
+}
+
+/// 말풍선 자리: ro 오른쪽 11pt, 화면에 자리가 없으면 왼쪽. 높이는 ro 가운데에 맞추고 화면 안에 둔다
+func petBubbleOrigin(body: NSRect, size: NSSize, visible: NSRect) -> NSPoint {
+    let gap: CGFloat = 11
+    var x = body.maxX + gap
+    if x + size.width > visible.maxX - 6 { x = body.minX - size.width - gap }
+    let y = min(max(body.midY - size.height / 2, visible.minY + 6), visible.maxY - size.height - 6)
+    return NSPoint(x: x, y: y)
+}
+
+/// 업데이트 뒤 한 줄에 적을 버전. 지난 실행보다 올랐을 때만. 지난 버전 기록이 없어도 Sparkle이 켜진 적이 있으면 업데이트로 본다
+/// (이 기능이 없던 버전에서 올라온 경우). 새로 설치한 Mac과 버전을 모르는 개발 실행은 말하지 않는다
+func petUpdatedVersion(previous: String?, current: String?, ranBefore: Bool) -> String? {
+    guard let cur = current, !cur.isEmpty else { return nil }
+    guard let old = previous else { return ranBefore ? cur : nil }
+    return cur.compare(old, options: .numeric) == .orderedDescending ? cur : nil
 }
 
 // MARK: - 앱 반응(open/mail/message). 판정은 순수 계산으로 두어 --selftest로 확인한다
@@ -908,7 +922,7 @@ func runCPUSelfTest() -> Int {
     let glass = GlassProbe()
     var glassFrame = NSRect(x: 10, y: 20, width: 80, height: 20)
     func shapeGlass(_ rotation: CGFloat = 15, dark: Bool = false, alpha: CGFloat = 0.8) {
-        NativeGlass.shape(glass, frame: glassFrame, rotation: rotation, alpha: alpha, dark: dark, tint: nil)
+        NativeGlass.shape(glass, frame: glassFrame, rotation: rotation, alpha: alpha, dark: dark)
     }
     shapeGlass()
     let mask = glass.maskImage
@@ -940,6 +954,20 @@ func runCPUSelfTest() -> Int {
         let after = NSRect(origin: petResizeOrigin(frame: before, newSize: size), size: size)
         check(after.maxX == before.maxX && after.minY == before.minY, "\(name)로 바꿔도 아래·오른쪽 모서리는 그대로")
     }
+    let body = petBodyRect(panel: before, hit: NSRect(x: 49, y: 24, width: 108, height: 104))
+    check(body == NSRect(x: 1059, y: 90, width: 88, height: 84), "몸통 자리를 화면 좌표로 바꾼다")
+    check(petBodyRect(panel: before, hit: nil) == before, "몸통 자리를 모르면 창 전체를 기준으로 둔다")
+    let screen = NSRect(x: 0, y: 0, width: 1600, height: 900)
+    let say = NSSize(width: 278, height: 100)
+    check(petBubbleOrigin(body: body, size: say, visible: screen) == NSPoint(x: 1158, y: 82), "말풍선은 ro 오른쪽 11pt, 가운데 높이")
+    let edge = NSRect(x: 1482, y: 90, width: 88, height: 84)
+    check(petBubbleOrigin(body: edge, size: say, visible: screen).x == edge.minX - say.width - 11, "오른쪽에 자리가 없으면 ro 왼쪽 11pt")
+    check(petUpdatedVersion(previous: "0.6.3", current: "0.6.10", ranBefore: true) == "0.6.10", "버전이 오르면 알린다(숫자로 비교)")
+    check(petUpdatedVersion(previous: nil, current: "0.6.4", ranBefore: true) == "0.6.4", "기록이 없어도 전에 쓰던 Mac이면 알린다")
+    check(petUpdatedVersion(previous: nil, current: "0.6.4", ranBefore: false) == nil, "새로 설치하면 말하지 않는다")
+    check(petUpdatedVersion(previous: "0.6.4", current: "0.6.4", ranBefore: true) == nil
+          && petUpdatedVersion(previous: "0.6.4", current: "0.6.3", ranBefore: true) == nil
+          && petUpdatedVersion(previous: "0.6.4", current: nil, ranBefore: true) == nil, "같거나 내려가거나 버전을 모르면 말하지 않는다")
     check(reactKind(forBundleID: "com.apple.mail") == .mail && reactKind(forBundleID: "com.apple.MobileSMS") == .message,
           "메일·메시지 앱의 번들 ID를 종류로 판정한다")
     check(reactKind(forBundleID: "com.tdesktop.Telegram") == .message && reactKind(forBundleID: "ru.keepcoder.Telegram") == .message,
@@ -1048,12 +1076,12 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     private var glassLayer: FlippedView!   // 웹 화면 아래, 몸통 자리에 시스템 유리를 까는 층
     private var panelGlassLayer: FlippedView!  // 웹 화면 아래, 상태창 자리에 시스템 유리를 까는 층
     private var panelGlassView: NSView?
+    private let panelGlassClip = FlippedView()  // 상태창 모양대로 자르는 틀. 시스템 유리가 스스로 그리는 바깥 그림자를 없앤다(2026-12-15 사용자 결정)
     private var panelGlassViewKind = ""
     private var glassViews: [NSView] = []
     private var glassViewsKind = ""        // glassViews가 어느 유리로 만들어졌는지("liquid"/"blur")
     private var glassKind: String { NativeGlass.kind(active: panel.isKeyWindow) }
     private var statusItem: NSStatusItem!
-    private var wanderItem: NSMenuItem!
     private var modeItem: NSMenuItem!
     private var mainMenu: NSMenu!
     // 번들 없는 swiftc 실행 파일이라 .standard 도메인이 실행 파일 이름에 묶이므로 suite를 고정한다
@@ -1065,8 +1093,6 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     // 자동 업데이트: Info.plist의 SUFeedURL이 있을 때만 켠다. 확인은 하루 한 번 appcast.xml을 읽을 뿐이고 사용자 데이터는 보내지 않는다
     private var updaterController: SPUStandardUpdaterController?
 #endif
-    var miniEdition = false  // V1 꾸미기 에디션: 명령 팔레트·⌥R·기록 숫자를 두지 않는다
-    var proSensor = false    // 시작할 때부터 센서를 켤지(pro)
     var pipeEnabled = false  // 표준입출력 JSON-Lines 파이프 연결 여부(동의 후 센서 제어·토스트 수신)
     var noKill = false       // 격리 실행 시 기존 ro-pet-host를 종료하지 않는다
     private var lookPrefs = ["panel": "auto", "lang": "en"]
@@ -1074,11 +1100,10 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     private var originBeforeOpen: NSPoint?  // 패널이 화면에 맞추느라 펫을 밀었을 때 닫으면 돌아갈 자리
     private var lookItems: [NSMenuItem] = []
     private var petContextMenu: NSMenu!
-    private var focusMenuItem: NSMenuItem?
-    private var focusActive: Bool = false
     private var bubbleOpen: Bool = false
     private var bubbleWide: Bool = false
     private var placeTop: Bool = false
+    private var lastBubbleClose: TimeInterval = 0   // 아이콘을 눌러 닫은 직후 같은 클릭으로 다시 열리지 않게
     private var placeLeft: Bool = false
     private var wanderTimer: Timer?
     private var dragTimer: Timer?
@@ -1089,7 +1114,6 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     // 말풍선이 닫혀 있을 때는 캐릭터(23u×22u)+캡션+그림자+점프/흔들기 여유 공간(176x168)을 확보해 잘림 방지
     // 크기(small/medium/big)는 이 창과 웹 화면의 --pet-scale을 같은 배율로 바꾼다. 상태창(말풍선)은 키우지 않는다
     private var sizeName = "medium"
-    private var sizeItems: [NSMenuItem] = []
     // 앱 반응: 종류별 켜기(ro.react.<kind>)와 전체 스위치(ro.react.enabled). 기본은 모두 켬. 쿨다운 시각은 메모리에만 둔다
     private var reactEnabled = true
     private var reactKinds: Set<ReactKind> = Set(ReactKind.allCases)
@@ -1122,9 +1146,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     private var alertPanel: NSPanel?
     private var talkItem: NSMenuItem!
     private var loginItem: NSMenuItem?
-    private var matItems: [NSMenuItem] = []
     private var materialName = ""         // 웹 화면이 알려 준 지금 재질(메뉴 체크용)
-    private var lastToday: Int?
     private var hitRects: [NSRect] = []   // 웹 화면이 알려 준 '누를 수 있는 자리'(몸통·상태창). 그 밖의 투명 여백은 클릭을 아래 앱으로 흘려보낸다
     private var hitReady = false
     private var previewHide: DispatchWorkItem?  // 메뉴 막대 모드에서 미리보기로 잠깐 꺼낸 펫을 다시 넣는 예약
@@ -1222,7 +1244,33 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         webView.evaluateJavaScript("window.onHostPointer && window.onHostPointer(\(x), \(y));", completionHandler: nil)
     }
 
+    // MARK: 끝내기 전에 메모의 마지막 글자까지 저장한다(2026-12-16). 종료 메뉴·로그아웃·업데이트·SIGTERM이 모두 이 길로 온다
+    private var termSource: DispatchSourceSignal?
+    private var savingNote = false
+    private func watchTermSignal() {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { NSApp.terminate(nil) }
+        source.resume()
+        termSource = source
+    }
+    /// 서버가 이미 없거나 화면이 멈췄어도 0.9초 안에는 끝낸다
+    private func saveNote(then done: @escaping () -> Void) {
+        guard let webView = webView else { done(); return }
+        var finished = false
+        let finish = { if !finished { finished = true; done() } }
+        webView.callAsyncJavaScript("if (window.saveNoteNow) await window.saveNoteNow();", arguments: [:], in: nil, in: .page) { _ in finish() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { finish() }
+    }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if savingNote { return .terminateLater }
+        savingNote = true
+        saveNote { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        watchTermSignal()
         if !noKill { killOtherInstances() }
         NSApp.setActivationPolicy(.accessory)
         mode = PetMode(rawValue: defaults.string(forKey: "ro.mode") ?? "") ?? .desktop
@@ -1234,6 +1282,10 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         if wanderEnabled, defaults.object(forKey: "ro.wander.v2") != nil {
             wanderEnabled = defaults.bool(forKey: "ro.wander.v2")
         }
+        // Sparkle이 켜지기 전에 읽는다: 새 설치에서도 켜지자마자 확인 시각을 적을 수 있다
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        let updatedTo = petUpdatedVersion(previous: defaults.string(forKey: "ro.lastVersion"), current: version,
+                                          ranBefore: UserDefaults.standard.object(forKey: "SUHasLaunchedBefore") != nil)  // Sparkle은 앱 도메인에 적는다
 #if canImport(Sparkle)
         if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
             updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
@@ -1252,20 +1304,29 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         setupInteractMonitor()
         setupClipboardLifecycle()
         setupGlobalHotKey()
-        if pipeEnabled || proSensor {
-            ProSensor.shared.onCommand = { [weak self] cmd in self?.handleProCommand(cmd) }
-            ProSensor.shared.startPipe()
-            if proSensor { ProSensor.shared.setCollecting(true) }
+        if pipeEnabled {
+            HostSensor.shared.onCommand = { [weak self] cmd in self?.handleHostCommand(cmd) }
+            HostSensor.shared.startPipe()
+        }
+        if let v = updatedTo {
+            // 펫이 자리를 잡은 뒤 한 번. 못 띄웠으면(메뉴 막대 모드 등) 기록하지 않아 다음에 켤 때 다시 해 본다
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
+                guard let self = self else { return }
+                self.showSay(text: String(format: L("Updated to %@."), v), ms: 6000)
+                if self.sayPanel != nil { self.defaults.set(v, forKey: "ro.lastVersion") }
+            }
+        } else if let v = version {
+            defaults.set(v, forKey: "ro.lastVersion")
         }
     }
 
     /// 표준입력 명령. 모르는 명령은 버린다
-    private func handleProCommand(_ cmd: [String: Any]) {
+    private func handleHostCommand(_ cmd: [String: Any]) {
         switch cmd["cmd"] as? String {
         case "ping":
-            ProSensor.shared.emit(["type": "pong"])
+            HostSensor.shared.emit(["type": "pong"])
         case "sensor":
-            if let on = cmd["on"] as? Bool { ProSensor.shared.setCollecting(on) }
+            if let on = cmd["on"] as? Bool { HostSensor.shared.setCollecting(on) }
         case "clipboard":   // probe는 사용자가 스위치를 직접 켰을 때만 true(시작 때 복원은 옛 값을 읽지 않는다)
             if let on = cmd["on"] as? Bool { setClipboardWatching(on, probe: cmd["probe"] as? Bool ?? false) }
         case "open_scene":   // 정리 때 알림을 수락했을 때만 온다. 알려진 장면만 연다
@@ -1277,7 +1338,8 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         case "say":   // 하루 동행: 글자만 있는 말풍선. 버튼·입력은 없고 마우스는 통과한다
             guard let id = cmd["id"] as? String, let text = cmd["text"] as? String, !id.isEmpty else { return }
             showSay(text: text, ms: cmd["ms"] as? Int ?? 6000)
-        case "bq_show": showAsk(cmd)          // 말풍선 질문(mini): Python이 조용하다고 확인한 틈에만 온다
+        case "bq_show": showAsk(cmd)          // 말풍선 질문: Python이 조용하다고 확인한 틈에만 온다
+        case "bq_list": showAnswers(cmd["text"] as? String ?? "")
         case "bq_consent": askConsent()       // 전송 창구가 있고 방금 답했을 때만 온다
         case "bq_state":
             bqOn = (cmd["on"] as? Bool) ?? true
@@ -1332,7 +1394,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         }
         let state = currentPasteboardAccessState(pb)
         if let changed = pasteboardGate.noteState(state) {
-            ProSensor.shared.emit(["type": "clipboard_access", "state": changed.rawValue])
+            HostSensor.shared.emit(["type": "clipboard_access", "state": changed.rawValue])
         }
         startClipboardTimer()
     }
@@ -1365,7 +1427,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         let curState = currentPasteboardAccessState(pb)
         if pb.changeCount == lastPasteboardChangeCount {
             if let changed = pasteboardGate.noteState(curState) {
-                ProSensor.shared.emit(["type": "clipboard_access", "state": changed.rawValue])
+                HostSensor.shared.emit(["type": "clipboard_access", "state": changed.rawValue])
             }
             return
         }
@@ -1380,21 +1442,21 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         }
         let decision = pasteboardGate.decideRead(state: curState)
         if let changed = decision.changedState {
-            ProSensor.shared.emit(["type": "clipboard_access", "state": changed.rawValue])
+            HostSensor.shared.emit(["type": "clipboard_access", "state": changed.rawValue])
         }
         guard decision.allowRead else { return }
         guard let text = pb.string(forType: .string), !text.isEmpty else {
             let afterState = currentPasteboardAccessState(pb)
             if let changed = pasteboardGate.noteState(afterState) {
-                ProSensor.shared.emit(["type": "clipboard_access", "state": changed.rawValue])
+                HostSensor.shared.emit(["type": "clipboard_access", "state": changed.rawValue])
             }
             return
         }
         let afterState = currentPasteboardAccessState(pb)
         if let changed = pasteboardGate.noteState(afterState) {
-            ProSensor.shared.emit(["type": "clipboard_access", "state": changed.rawValue])
+            HostSensor.shared.emit(["type": "clipboard_access", "state": changed.rawValue])
         }
-        ProSensor.shared.emit([
+        HostSensor.shared.emit([
             "type": "clipboard",
             "text": String(text.prefix(4096)),
             "types": Array(types),
@@ -1473,7 +1535,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         nudgeExpiry = nil
         nudgePanel?.orderOut(nil)
         nudgePanel = nil
-        ProSensor.shared.emit(["type": "toast_result", "id": info.id, "trigger": info.trigger, "action": action])
+        HostSensor.shared.emit(["type": "toast_result", "id": info.id, "trigger": info.trigger, "action": action])
         return true
     }
 
@@ -1489,7 +1551,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
             guard let userData = userData else { return noErr }
             let delegate = Unmanaged<PetAppDelegate>.fromOpaque(userData).takeUnretainedValue()
             DispatchQueue.main.async {
-                if ProSensor.shared.isCollecting { delegate.promoteNudge() }   // 토스트가 떠 있으면 카드로 승격(결과 알림)
+                if HostSensor.shared.isCollecting { delegate.promoteNudge() }   // 토스트가 떠 있으면 카드로 승격(결과 알림)
                 delegate.openPalette()
             }
             return noErr
@@ -1502,9 +1564,10 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         if mode == .menubar && !bubbleOpen {
             savedDesktopOrigin = savedDesktopOrigin ?? panel.frame.origin
             panel.setFrameOrigin(menubarAnchorOrigin())
+            webView.evaluateJavaScript("window.setBubblePlacement && window.setBubblePlacement(false, false, true);", completionHandler: nil)
+        } else {
+            bringPanelForward()   // ⌥R도 쓰던 앱을 비활성으로 만들지 않는다
         }
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
         webView.evaluateJavaScript("window.openPaletteFromHost && window.openPaletteFromHost();", completionHandler: nil)
     }
 
@@ -1520,11 +1583,11 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         }
     }
 
-    /// 상태창을 앞에 보인다. 꾸미기(mini)는 글자를 칠 곳이 없으니 쓰던 앱의 포커스를 가져가지 않는다
-    /// 상태창은 에디션과 상관없이 키 창으로 연다. 입력·키보드가 바로 먹고, 바깥을 누르면 window.blur 규칙 하나로 닫힌다
+    /// 상태창을 앞에 보인다. ro 앱을 활성화하지 않는다: 쓰던 앱이 그대로 활성으로 남아
+    /// 그 앱의 떠 있는 창·팔레트·팝오버가 닫히지 않는다(사용자 요청, 2026-12-09).
+    /// 패널은 .nonactivatingPanel이라 앱 활성화 없이도 키 창이 되어 Esc·클릭을 받고, 바깥을 누르면 window.blur로 닫힌다
     private func bringPanelForward() {
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        panel.makeKeyAndOrderFront(nil)   // NSApp.activate를 부르지 않는다
     }
 
     /// 투명 여백(몸통·상태창 밖)에서는 클릭을 아래 앱으로 흘려보낸다. 웹 화면이 자리를 알려 주기 전에는 건드리지 않는다
@@ -1566,6 +1629,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         if !bubbleOpen {
             return f.origin
         }
+        if mode == .menubar { return NSPoint(x: f.midX - compactSize.width / 2, y: f.minY) }
         let x = placeLeft ? f.minX : (f.maxX - compactSize.width)
         let y = placeTop ? (f.maxY - compactSize.height) : f.minY
         return NSPoint(x: x, y: y)
@@ -1576,18 +1640,26 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     }
 
     private func applyExpandedBubbleFrame(anchorPet petPos: NSPoint) {
-        let vf = currentVisibleFrame()
+        let underBar = mode == .menubar   // 메뉴 막대 모드: 상태창만 메뉴 막대 바로 밑에. ro는 옷장에서만 그 아래 보인다(2026-12-15 사용자 결정)
+        let vf = underBar ? menubarVisibleFrame() : currentVisibleFrame()
         // 상태창은 한 화면(약 410pt)이라 패널을 펫+창 높이에 맞춘다. 화면 높이만큼 크게 잡으면 펫이 아래로 못 내려간다
-        let expandedSize = NSSize(width: currentBubbleWidth(vf), height: min(vf.height * 0.88, compactSize.height + 440))
-        placeTop = (petPos.y + expandedSize.height > vf.maxY - edgeMargin)
-        placeLeft = (petPos.x + compactSize.width - expandedSize.width < vf.minX + edgeMargin)
+        // 상태창(439) + ro와의 틈(8 + 14×배율, 머리 위 코스튬과 몸으로 답하기가 창에 닿지 않게) + 그림자 여유
+        let gap = (14 * (petSizeScales[sizeName] ?? 1)).rounded()
+        let expandedSize = NSSize(width: currentBubbleWidth(vf), height: min(vf.height * 0.88, compactSize.height + 440 + gap))
+        placeTop = !underBar && (petPos.y + expandedSize.height > vf.maxY - edgeMargin)
+        placeLeft = !underBar && (petPos.x + compactSize.width - expandedSize.width < vf.minX + edgeMargin)
         webView.evaluateJavaScript(
-            "window.setBubblePlacement && window.setBubblePlacement(\(placeTop), \(placeLeft));",
+            "window.setBubblePlacement && window.setBubblePlacement(\(placeTop), \(placeLeft), \(underBar));",
             completionHandler: nil
         )
         let rawX = placeLeft ? petPos.x : (petPos.x + compactSize.width - expandedSize.width)
         let rawY = placeTop ? (petPos.y + compactSize.height - expandedSize.height) : petPos.y
-        let newOrigin = clampOrigin(NSPoint(x: rawX, y: rawY), size: expandedSize)
+        var newOrigin = clampOrigin(NSPoint(x: rawX, y: rawY), size: expandedSize)
+        if underBar {   // 가운데를 아이콘에 맞추고, 위쪽은 메뉴 막대에 붙인다(6pt 틈은 웹 쪽 여백)
+            let midX = statusItem.button?.window?.frame.midX ?? vf.maxX
+            newOrigin.x = min(max(midX - expandedSize.width / 2, vf.minX), vf.maxX - expandedSize.width)
+            newOrigin.y = vf.maxY - expandedSize.height
+        }
         panel.setFrame(NSRect(origin: newOrigin, size: expandedSize), display: true)
         webView.frame = NSRect(origin: .zero, size: expandedSize)
     }
@@ -1596,7 +1668,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         if bubbleOpen == open { return }
         let petPos = clampOrigin(currentPetOrigin(), size: compactSize)
         bubbleOpen = open
-        if !open { bubbleWide = false }
+        if !open { bubbleWide = false; lastBubbleClose = ProcessInfo.processInfo.systemUptime }
         talkItem?.title = L(open ? "Close panel" : "Open panel")
 
         if open {
@@ -1606,7 +1678,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
             bringPanelForward()
         } else {
             webView.evaluateJavaScript(
-                "window.setBubblePlacement && window.setBubblePlacement(false, false);",
+                "window.setBubblePlacement && window.setBubblePlacement(false, false, false);",
                 completionHandler: nil
             )
             let newOrigin = clampOrigin(originBeforeOpen ?? petPos, size: compactSize)
@@ -1893,13 +1965,16 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         guard !bubbleOpen, askPanel == nil, panel.isVisible, !text.isEmpty else { return }
         // 모양: 꼬리 없는 둥근 사각형 한 덩어리(시안 v7 흑백). 글자 폭 최대 250, 안쪽 여백 14×10, 모서리 14
         let font = NSFont.systemFont(ofSize: 13)
-        let maxW: CGFloat = 250, gap: CGFloat = 11, padX: CGFloat = 14, padY: CGFloat = 10
-        let r = (text as NSString).boundingRect(with: NSSize(width: maxW, height: 400),
-                                                options: [.usesLineFragmentOrigin], attributes: [.font: font])
-        let full = NSSize(width: ceil(r.width) + 2, height: ceil(r.height))
-        let size = NSSize(width: full.width + padX * 2, height: full.height + padY * 2)
-        let label = NSTextField(wrappingLabelWithString: "")
+        let maxW: CGFloat = 250, padX: CGFloat = 14, padY: CGFloat = 10
+        // 크기는 글자를 그릴 그 라벨로 잰다. NSString으로 재면 라벨 안쪽 여백(양옆 2pt)이 빠져
+        // 한 줄 문장의 마지막 단어가 둘째 줄로 밀리고, 그 줄이 풍선 밖이라 잘려 보였다
+        let label = NSTextField(wrappingLabelWithString: text)
         label.font = font
+        label.preferredMaxLayoutWidth = maxW
+        let fit = label.fittingSize
+        let full = NSSize(width: ceil(fit.width), height: ceil(fit.height))
+        let size = NSSize(width: full.width + padX * 2, height: full.height + padY * 2)
+        label.stringValue = ""
         label.textColor = NSColor(name: nil) { a in   // 라이트는 순검정, 다크는 순흰색
             a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor.white : NSColor.black
         }
@@ -1917,14 +1992,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         bubble.contentView = view
         sayPanel = bubble
 
-        func place() {   // 펫을 따라다닌다. 오른쪽에 자리가 없으면 왼쪽
-            let vf = (panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
-            let pf = panel.frame
-            var x = pf.maxX + gap
-            if x + size.width > vf.maxX - 6 { x = pf.minX - size.width - gap }
-            let y = min(max(pf.midY - size.height / 2, vf.minY + 6), vf.maxY - size.height - 6)
-            bubble.setFrameOrigin(NSPoint(x: x, y: y))
-        }
+        func place() { placeBeside(bubble) }   // 펫을 따라다닌다
         place()
         bubble.alphaValue = 0
         bubble.orderFrontRegardless()
@@ -1950,10 +2018,18 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         }
     }
 
-    // MARK: 말풍선 질문(mini). 탭 한 번으로 답하는 작은 말풍선. 호스트는 그리기·시간 재기만 하고,
+    // MARK: 말풍선 질문. 탭 한 번으로 답하는 작은 말풍선. 호스트는 그리기·시간 재기만 하고,
     // 무엇을 물을지·검사·저장은 Python(bubbleq.py)이 한다. 답·닫기는 코드 이름만 알린다
     private var bqOn = true
     private var bqToggleItem: NSMenuItem?
+    private var noticingOn = false
+    private var noticingItem: NSMenuItem?
+
+    @objc private func toggleNoticing() {
+        noticingOn.toggle()
+        noticingItem?.state = noticingOn ? .on : .off
+        webView?.evaluateJavaScript("window.consentFromHost && window.consentFromHost(\(noticingOn));", completionHandler: nil)
+    }
     private var askPanel: NSPanel?
     private var askTimer: Timer?
     private var askId = ""
@@ -1967,11 +2043,11 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     private func bqEmit(_ type: String, _ extra: [String: Any] = [:]) {
         var d: [String: Any] = ["type": type, "id": askId, "mode": mode == .menubar ? "menubar" : "desktop", "wander": wanderEnabled]
         for (k, v) in extra { d[k] = v }
-        ProSensor.shared.emit(d)
+        HostSensor.shared.emit(d)
     }
 
     private func bqPetEvent(_ name: String) {
-        ProSensor.shared.emit(["type": "pet_event", "name": name])   // 이름만. 내용·위치는 보내지 않는다
+        HostSensor.shared.emit(["type": "pet_event", "name": name])   // 이름만. 내용·위치는 보내지 않는다
     }
 
     private func nearScreenEdge() -> Bool {
@@ -2057,13 +2133,13 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
 
     private func placeAsk() {
         guard let p = askPanel else { return }
+        placeBeside(p)
+    }
+
+    private func placeBeside(_ bubble: NSPanel) {
         let vf = (panel.screen ?? NSScreen.main)?.visibleFrame ?? .zero
-        let pf = panel.frame
-        let size = p.frame.size
-        var x = pf.maxX + 11
-        if x + size.width > vf.maxX - 6 { x = pf.minX - size.width - 11 }
-        let y = min(max(pf.midY - size.height / 2, vf.minY + 6), vf.maxY - size.height - 6)
-        p.setFrameOrigin(NSPoint(x: x, y: y))
+        let body = petBodyRect(panel: panel.frame, hit: hitRects.first)
+        bubble.setFrameOrigin(petBubbleOrigin(body: body, size: bubble.frame.size, visible: vf))
     }
 
     private func showAsk(_ cmd: [String: Any]) {
@@ -2210,50 +2286,48 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         bqOn = on
         bqToggleItem?.state = on ? .on : .off
         if !on, askPanel != nil { askDismiss("closed") }
-        ProSensor.shared.emit(["type": "bq_toggle", "on": on])
+        HostSensor.shared.emit(["type": "bq_toggle", "on": on])
     }
 
-    private func bqAnswerLines() -> [String] {
-        guard let raw = try? String(contentsOf: bqFileURL, encoding: .utf8) else { return [] }
-        var out: [String] = []
-        for line in raw.split(separator: "\n") {
-            guard let d = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
-            let q = d["question_id"] as? String ?? "?"
-            let ms = d["latency_ms"] as? Int ?? 0
-            if d["dismissed"] as? Bool == true { out.append("\(q) · — · \(ms) ms"); continue }
-            var s = "\(q) · \(d["choice_code"] as? String ?? "?")"
-            if let t = d["free_text"] as? String { s += " · “\(t)”" }
-            out.append(s + " · \(ms) ms")
+    private var bqHasAnswers: Bool {
+        ((try? FileManager.default.attributesOfItem(atPath: bqFileURL.path))?[.size] as? Int ?? 0) > 0
+    }
+
+    /// 답이 없을 때 보기·내보내기·지우기를 흐리게 둔다(누르고 나서 '없어요' 경고창을 보지 않게)
+    @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if [#selector(bqShowAnswers), #selector(bqExport), #selector(bqErase)].contains(item.action) {
+            return bqHasAnswers
         }
-        return out
+        return true
     }
 
     @objc private func bqShowAnswers() {
-        let lines = bqAnswerLines()
+        HostSensor.shared.emit(["type": "bq_list", "lang": roLang])   // 글은 질문 목록을 아는 Python이 만들어 돌려준다
+    }
+
+    private func showAnswers(_ text: String) {
         let alert = NSAlert()
         alert.messageText = L("ro's questions")
-        if lines.isEmpty {
+        if text.isEmpty {
             alert.informativeText = L("No saved answers yet.")
         } else {
-            let tv = NSTextView(frame: NSRect(x: 0, y: 0, width: 380, height: 220))
-            tv.isEditable = false
-            tv.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-            tv.string = lines.suffix(60).joined(separator: "\n")
-            let sv = NSScrollView(frame: tv.frame)
-            sv.hasVerticalScroller = true
-            sv.documentView = tv
+            alert.informativeText = L("Use Export my answers… to see the full saved records.")
+            let sv = NSTextView.scrollableTextView()
+            sv.frame = NSRect(x: 0, y: 0, width: 380, height: 260)
+            if let tv = sv.documentView as? NSTextView {
+                tv.isEditable = false
+                tv.font = NSFont.systemFont(ofSize: 12)
+                tv.textContainerInset = NSSize(width: 4, height: 6)
+                tv.string = text
+            }
             alert.accessoryView = sv
         }
+        NSApp.activate(ignoringOtherApps: true)   // 파이프를 거쳐 늦게 열려서, 다른 창 뒤에 숨지 않게 앞으로 가져온다
         alert.runModal()
     }
 
     @objc private func bqExport() {
-        guard let data = try? Data(contentsOf: bqFileURL), !data.isEmpty else {
-            let a = NSAlert()
-            a.messageText = L("No saved answers yet.")
-            a.runModal()
-            return
-        }
+        guard let data = try? Data(contentsOf: bqFileURL), !data.isEmpty else { return }   // 답이 없으면 메뉴 항목이 흐려져 있다
         let sp = NSSavePanel()
         sp.title = L("Export my answers…")
         sp.nameFieldStringValue = "ro-answers.jsonl"
@@ -2264,13 +2338,12 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     }
 
     @objc private func bqErase() {
-        let a = NSAlert()
-        a.alertStyle = .warning
+        let a = NSAlert()   // HIG Alerts(2026-12-09): 취소는 Cancel, 의도한 삭제엔 경고 아이콘을 쓰지 않는다
         a.messageText = L("Erase every saved answer? This can't be undone.")
         a.addButton(withTitle: L("Erase"))
-        a.addButton(withTitle: L("Keep them"))
+        a.addButton(withTitle: L("Cancel"))
         if a.runModal() == .alertFirstButtonReturn {
-            ProSensor.shared.emit(["type": "bq_erase"])
+            HostSensor.shared.emit(["type": "bq_erase"])
         }
     }
 
@@ -2328,10 +2401,6 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         UserDefaults.standard.set(1, forKey: "NSStatusItem Preferred Position \(statusAutosaveName)")
     }
 
-    private func recordsTitle(_ today: Int) -> String {
-        roLang == "ko" ? "오늘 \(today)건" : "\(today) records today"
-    }
-
     /// 상태 아이콘은 한 번만 만들고, 메뉴는 언어가 바뀌면 다시 만든다
     private func setupStatusItem() {
         if statusItem == nil {
@@ -2347,16 +2416,29 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
                 btn.toolTip = "ro"
             }
         }
-        lookItems = []; sizeItems = []; reactItems = []; matItems = []
+        lookItems = []; reactItems = []
         let menu = NSMenu()
         menu.addItem(makeHeaderItem())
         menu.addItem(NSMenuItem.separator())
-        talkItem = NSMenuItem(title: L(bubbleOpen ? "Close panel" : "Open panel"), action: #selector(toggleBubble), keyEquivalent: "k")
+        // 같은 일을 하던 '명령 팔레트' 항목을 뺐다. 열기 항목이 어디서나 되는 전역 단축키 ⌥R을 보여 준다
+        // (전에 보이던 ⌘K는 ro가 앞에 있을 때만 됐다)
+        talkItem = NSMenuItem(title: L(bubbleOpen ? "Close panel" : "Open panel"), action: #selector(toggleBubble), keyEquivalent: "r")
+        talkItem.keyEquivalentModifierMask = [.option]
         talkItem.target = self
         menu.addItem(talkItem)
-        let paletteItem = NSMenuItem(title: L("Command palette (⌥R)"), action: #selector(openPalette), keyEquivalent: "")
-        paletteItem.target = self   // ⌥R 단축키는 두 에디션 모두 걸려 있으니 메뉴도 같이 보인다
-        menu.addItem(paletteItem)
+        let costumeItem = NSMenuItem(title: L("Wardrobe…"), action: #selector(openCostumes), keyEquivalent: "")
+        costumeItem.target = self
+        menu.addItem(costumeItem)
+
+        modeItem = NSMenuItem(title: L(mode == .menubar ? "Bring to desktop" : "Send to menu bar"), action: #selector(toggleMode), keyEquivalent: "")
+        modeItem.target = self
+        menu.addItem(modeItem)
+
+        let resetItem = NSMenuItem(title: L("Call to bottom right"), action: #selector(resetPosition), keyEquivalent: "0")
+        resetItem.target = self
+        menu.addItem(resetItem)
+
+        menu.addItem(NSMenuItem.separator())
 
         // 표정·모션은 설정이 아니라 구경용이라 '미리보기' 하위 메뉴 하나로 묶는다
         let previewMenu = NSMenu()
@@ -2397,55 +2479,6 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         let previewRoot = NSMenuItem(title: L("Preview expressions & motion"), action: nil, keyEquivalent: "")
         previewRoot.submenu = previewMenu
 
-        let matMenu = NSMenu()
-        let materials: [(String, String)] = [
-            ("Clay", "clay"), ("Glass", "glass")
-        ]
-        for (title, code) in materials {
-            let item = NSMenuItem(title: L(title), action: #selector(selectMaterial(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = code
-            item.state = materialName == code ? .on : .off
-            matItems.append(item)
-            matMenu.addItem(item)
-        }
-        let matRoot = NSMenuItem(title: L("Material"), action: nil, keyEquivalent: "")
-        matRoot.submenu = matMenu
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(matRoot)
-
-        let sizeMenu = NSMenu()
-        for (title, code) in [("Small", "small"), ("Medium", "medium"), ("Big", "big")] {
-            let item = NSMenuItem(title: L(title), action: #selector(selectSize(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = code
-            item.state = sizeName == code ? .on : .off
-            sizeItems.append(item)
-            sizeMenu.addItem(item)
-        }
-        let sizeRoot = NSMenuItem(title: L("Size"), action: nil, keyEquivalent: "")
-        sizeRoot.submenu = sizeMenu
-        menu.addItem(sizeRoot)
-
-        let lookMenu = NSMenu()
-        // 상태창 색. ro 색은 상태창 본문에서 고른다
-        let looks: [(String, [(String, String)])] = [
-            ("panel", [("System", "auto"), ("Light", "light"), ("Dark", "dark")])
-        ]
-        for (key, choices) in looks {
-            for (label, value) in choices {
-                let item = NSMenuItem(title: L(label), action: #selector(selectLook(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = [key, value]
-                item.state = lookPrefs[key] == value ? .on : .off
-                lookItems.append(item)
-                lookMenu.addItem(item)
-            }
-        }
-        let lookRoot = NSMenuItem(title: L("Panel color"), action: nil, keyEquivalent: "")
-        lookRoot.submenu = lookMenu
-        menu.addItem(lookRoot)
-
         // 언어: 상태창이 아니라 여기(설정 메뉴)에서 고른다. EN / KO 두 글자로 적는다
         let langMenu = NSMenu()
         for (label, value) in [("EN", "en"), ("KO", "ko")] {
@@ -2460,30 +2493,31 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         langRoot.submenu = langMenu
         menu.addItem(langRoot)
 
-        // 말풍선 질문(mini): 끄기 · 내 답 보기 · 내보내기 · 지우기. 언어와 같은 설정 메뉴에 둔다
-        if miniEdition {
-            let qMenu = NSMenu()
-            let onItem = NSMenuItem(title: L("Ask me things sometimes"), action: #selector(bqToggle), keyEquivalent: "")
-            onItem.target = self
-            onItem.state = bqOn ? .on : .off
-            bqToggleItem = onItem
-            qMenu.addItem(onItem)
-            qMenu.addItem(NSMenuItem.separator())
-            for (title, sel) in [("Show my answers…", #selector(bqShowAnswers)), ("Export my answers…", #selector(bqExport)),
-                                 ("Erase my answers…", #selector(bqErase))] {
-                let it = NSMenuItem(title: L(title), action: sel, keyEquivalent: "")
-                it.target = self
-                qMenu.addItem(it)
-            }
-            let qRoot = NSMenuItem(title: L("ro's questions"), action: nil, keyEquivalent: "")
-            qRoot.submenu = qMenu
-            menu.addItem(qRoot)
-        }
+        // 쉬는 틈 알아채기: 첫 실행 동의를 메뉴 한 줄로 언제든 켜고 끈다(원칙 6). 꺼져 있으면 ro는 말하지 않는다
+        let noticeItem = NSMenuItem(title: L("Notice my pauses"), action: #selector(toggleNoticing), keyEquivalent: "")
+        noticeItem.target = self
+        noticeItem.state = noticingOn ? .on : .off
+        noticingItem = noticeItem
+        menu.addItem(noticeItem)
 
-        wanderItem = NSMenuItem(title: L("Wander"), action: #selector(toggleWander), keyEquivalent: "w")
-        wanderItem.target = self
-        wanderItem.state = wanderEnabled ? .on : .off
-        menu.addItem(wanderItem)
+        // 말풍선 질문: 끄기 · 내 답 보기 · 내보내기 · 지우기. 언어와 같은 설정 메뉴에 둔다
+        let qMenu = NSMenu()
+        let onItem = NSMenuItem(title: L("Ask me things sometimes"), action: #selector(bqToggle), keyEquivalent: "")
+        onItem.target = self
+        onItem.state = bqOn ? .on : .off
+        bqToggleItem = onItem
+        qMenu.addItem(onItem)
+        qMenu.addItem(NSMenuItem.separator())
+        for (title, sel) in [("Show my answers…", #selector(bqShowAnswers)), ("Export my answers…", #selector(bqExport)),
+                             ("Erase my answers…", #selector(bqErase))] {
+            let it = NSMenuItem(title: L(title), action: sel, keyEquivalent: "")
+            it.target = self
+            qMenu.addItem(it)
+        }
+        let qRoot = NSMenuItem(title: L("ro's questions"), action: nil, keyEquivalent: "")
+        qRoot.submenu = qMenu
+        menu.addItem(qRoot)
+
         let reactMenu = NSMenu()
         reactMenu.autoenablesItems = false  // 전체 스위치(상태창의 Reactions)가 꺼져 있으면 종류별 항목을 흐리게 둔다
         for (title, kind) in reactTitles {
@@ -2498,15 +2532,8 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         let reactRoot = NSMenuItem(title: L("Reactions"), action: nil, keyEquivalent: "")
         reactRoot.submenu = reactMenu
         menu.addItem(reactRoot)
-        menu.addItem(previewRoot)
-
-        modeItem = NSMenuItem(title: L(mode == .menubar ? "Bring to desktop" : "Send to menu bar"), action: #selector(toggleMode), keyEquivalent: "")
-        modeItem.target = self
-        menu.addItem(modeItem)
-
-        let resetItem = NSMenuItem(title: L("Call to bottom right"), action: #selector(resetPosition), keyEquivalent: "0")
-        resetItem.target = self
-        menu.addItem(resetItem)
+        // 표정·모션 미리보기는 개발용이다. 배포 앱(ro.app)에는 두지 않는다(감사 2026-12-11 #7)
+        if Bundle.main.bundleURL.pathExtension != "app" { menu.addItem(previewRoot) }
 
         // 로그인할 때 열기: 앱 번들(ro.app)로 실행했을 때만. 개발용 단독 실행 파일은 등록할 앱이 없다
         if #available(macOS 13.0, *), Bundle.main.bundleURL.pathExtension == "app" {
@@ -2517,6 +2544,11 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
             menu.addItem(item)
         }
 
+        menu.addItem(NSMenuItem.separator())
+        let feedbackItem = NSMenuItem(title: L("Send feedback…"), action: #selector(sendFeedback), keyEquivalent: "")
+        feedbackItem.target = self
+        menu.addItem(feedbackItem)
+
 #if canImport(Sparkle)
         if let updaterController = updaterController {
             let updateItem = NSMenuItem(title: L("Check for updates…"), action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "")
@@ -2525,7 +2557,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         }
 #endif
         menu.addItem(NSMenuItem.separator())
-        let quitItem = NSMenuItem(title: L("Quit ro pet"), action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L("Quit ro"), action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -2552,16 +2584,10 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         walkItem.target = self
         m.addItem(walkItem)
 
-        if miniEdition {
-            // 무료 상태창에는 결제 진입점이 없다(2026-12-01). 서버의 /api/license와 openCheckout 처리는 그대로 둔다
-        } else {
-            let fItem = NSMenuItem(title: L(focusActive ? "Turn off focus mode" : "Turn on focus mode"),
-                                   action: #selector(toggleFocusFromMenu), keyEquivalent: "")
-            fItem.target = self
-            fItem.state = focusActive ? .on : .off
-            focusMenuItem = fItem
-            m.addItem(fItem)
-        }
+        // 옷장은 펫을 오른쪽 클릭했을 때도 바로 찾을 수 있어야 한다(상태창의 옷장 페이지를 연다)
+        let wardrobeItem = NSMenuItem(title: L("Wardrobe…"), action: #selector(openCostumes), keyEquivalent: "")
+        wardrobeItem.target = self
+        m.addItem(wardrobeItem)
 
         // 언어: 설정 메뉴와 같은 EN / KO. 이 메뉴는 열 때마다 다시 만들어지므로 체크 표시는 지금 저장값을 그대로 읽는다
         let langMenu = NSMenu()
@@ -2577,19 +2603,15 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         m.addItem(langRoot)
 
         m.addItem(NSMenuItem.separator())
-        let qItem = NSMenuItem(title: L("Quit ro pet"), action: #selector(quitApp), keyEquivalent: "q")
+        let qItem = NSMenuItem(title: L("Quit ro"), action: #selector(quitApp), keyEquivalent: "q")
         qItem.target = self
         m.addItem(qItem)
         petContextMenu = m
     }
 
-    @objc private func toggleFocusFromMenu() {
-        webView?.evaluateJavaScript("window.toggleFocusFromHost && window.toggleFocusFromHost();", completionHandler: nil)
-    }
-
-    // 메뉴 첫 줄: 오늘 기록 수와 지금 표정. 숫자는 웹이 폴링할 때 넘겨준다
+    // 메뉴 첫 줄: 이름과 지금 CPU
     private func makeHeaderItem() -> NSMenuItem {
-        headerTitle = NSTextField(labelWithString: miniEdition ? "ro" : (lastToday.map { self.recordsTitle($0) } ?? L("Loading today's records")))
+        headerTitle = NSTextField(labelWithString: "ro")
         headerTitle.font = NSFont.boldSystemFont(ofSize: 13)
         headerDetail = NSTextField(labelWithString: L("Measuring CPU"))
         headerDetail.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -2615,55 +2637,19 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
-    // ---- pro 자동 활성화: 사용자는 키를 보지도 붙여 넣지도 않는다. 결제 주소와 자동 받기 켜기·끄기만 로컬 서버(/api/license)로 간다 ----
-    @objc private func openGetPro() {
-        let alert = NSAlert()
-        alert.messageText = L("Get ro pro")
-        alert.informativeText = L("Pay in your browser. When the payment goes through, ro turns pro on by itself, on this Mac only.")
-        let box = NSButton(checkboxWithTitle: L("Turn pro on automatically after I pay"), target: nil, action: nil)
-        box.state = .on
-        alert.accessoryView = box
-        alert.addButton(withTitle: L("Yearly · $24"))
-        alert.addButton(withTitle: L("Monthly · $3"))
-        alert.addButton(withTitle: L("Cancel"))
-        NSApp.activate(ignoringOtherApps: true)
-        let choice = alert.runModal()
-        let plan = choice == .alertFirstButtonReturn ? "yearly" : choice == .alertSecondButtonReturn ? "monthly" : ""
-        guard !plan.isEmpty else { return }
-        licenseCall(["action": "auto", "on": box.state == .on]) { _ in }
-        licenseCall(["action": "buy", "plan": plan]) { res in
-            if (res["ok"] as? Bool) == true, let s = res["url"] as? String, let url = URL(string: s), url.scheme == "https" {
-                NSWorkspace.shared.open(url)   // 결제는 브라우저에서. 호스트는 연락하지 않는다
-                return
-            }
-            let fail = NSAlert()
-            fail.alertStyle = .warning
-            fail.messageText = L("Could not start the purchase")
-            fail.informativeText = (res["error"] as? String) ?? ""
-            NSApp.activate(ignoringOtherApps: true)
-            fail.runModal()
-        }
-    }
-
-    private func licenseCall(_ body: [String: Any], done: @escaping ([String: Any]) -> Void) {
-        webView.callAsyncJavaScript("return await window.licenseFromHost(body);", arguments: ["body": body],
-                                    in: nil, in: .page) { result in
-            var res: [String: Any] = ["ok": false, "error": "auth"]
-            if case .success(let value) = result, let dict = value as? [String: Any] { res = dict }
-            if (res["error"] as? String) == "auth" {
-                res["error"] = L("Could not reach ro. Quit and reopen the pet, then try again.")
-            }
-            done(res)
-        }
-    }
-
     @objc private func statusButtonPressed() {
-        guard let event = NSApp.currentEvent, let btn = statusItem.button else { return }
-        if event.type == .rightMouseDown {
+        guard let btn = statusItem.button else { return }
+        guard let event = NSApp.currentEvent, event.type == .leftMouseDown || event.type == .rightMouseDown else {
+            toggleBubble()   // VoiceOver로 누르면 마우스 이벤트가 없다
+            return
+        }
+        if event.type == .rightMouseDown || event.modifierFlags.contains(.control) {
             showStatusMenu()
             return
         }
-        // 누른 채 아래로 끌면 펫으로 꺼내고, 그대로 떼면 메뉴를 연다
+        // 누르는 순간 상태창이 먼저 닫히기도 한다(바깥 클릭). 그 클릭으로 다시 열지 않는다
+        let wasOpen = bubbleOpen || ProcessInfo.processInfo.systemUptime - lastBubbleClose < 0.3
+        // 누른 채 아래로 끌면 펫으로 꺼내고, 그대로 떼면 상태창(메모)을 바로 연다. 메뉴는 오른쪽 클릭(또는 ⌃클릭)
         let start = NSEvent.mouseLocation
         iconTimer?.invalidate()
         let timer = Timer(timeInterval: 0.008, repeats: true) { [weak self] timer in
@@ -2680,7 +2666,8 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
             } else if (NSEvent.pressedMouseButtons & 1) == 0 {
                 timer.invalidate()
                 self.iconTimer = nil
-                self.showStatusMenu()
+                btn.highlight(false)
+                if wasOpen == self.bubbleOpen { self.toggleBubble() }   // 이미 닫혔으면 그대로 둔다
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -2696,9 +2683,9 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
 
     // 끌어 내린 커서 아래에 펫을 띄우고 그대로 드래그를 이어 받는다
     /// 펫 우클릭은 화면 아래쪽에서 일어난다. 아래로 다 안 들어가면 위로 열어 종료·업데이트 항목이 스크롤 없이 보이게 한다
-    private func popUpMainMenu(at p: NSPoint, compact: Bool = false) {
-        if compact { buildPetContextMenu() }
-        let targetMenu = compact ? (petContextMenu ?? mainMenu!) : mainMenu!
+    private func popUpPetMenu(at p: NSPoint) {
+        buildPetContextMenu()
+        let targetMenu = petContextMenu ?? mainMenu!
         let h = targetMenu.size.height
         let floor = (NSScreen.screens.first { $0.frame.contains(p) } ?? NSScreen.main)?.visibleFrame.minY ?? 0
         let y = (p.y - h < floor) ? p.y + h : p.y
@@ -2712,6 +2699,14 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
     }
 
     // 메뉴 막대 모드에서 펫(과 패널)이 내려올 자리: 아이콘 바로 아래
+    /// 아이콘이 있는 화면에서 메뉴 막대를 뺀 자리. 메뉴 막대를 자동으로 숨겨도 막대가 나와 있으면 그 밑에서 시작한다
+    private func menubarVisibleFrame() -> NSRect {
+        let win = statusItem.button?.window
+        var vf = win?.screen?.visibleFrame ?? currentVisibleFrame()
+        if let barBottom = win?.frame.minY, barBottom > vf.midY, barBottom < vf.maxY { vf.size.height = barBottom - vf.minY }
+        return vf
+    }
+
     private func menubarAnchorOrigin() -> NSPoint {
         let vf = currentVisibleFrame()
         let midX = statusItem.button?.window?.frame.midX ?? (vf.maxX - compactSize.width / 2)
@@ -2871,20 +2866,24 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         }
         if panelGlassView == nil {
             let v = NativeGlass.make(kind)
-            panelGlassLayer.addSubview(v)
+            panelGlassClip.wantsLayer = true
+            panelGlassClip.layer?.masksToBounds = true
+            panelGlassLayer.addSubview(panelGlassClip)
+            panelGlassClip.addSubview(v)
             panelGlassView = v
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let v = panelGlassView {
-            NativeGlass.panel(v, frame: NSRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3]),
-                              radius: CGFloat(radius), dark: dark)
+            panelGlassClip.frame = NSRect(x: rect[0], y: rect[1], width: rect[2], height: rect[3])
+            panelGlassClip.layer?.cornerRadius = CGFloat(radius)
+            NativeGlass.panel(v, frame: panelGlassClip.bounds, radius: CGFloat(radius), dark: dark)
         }
         CATransaction.commit()
         panelGlassLayer.isHidden = false
     }
 
-    private func updateGlass(on: Bool, rects: [[Double]], dark: Bool, tint: String?) {
+    private func updateGlass(on: Bool, rects: [[Double]], dark: Bool) {
         guard on, rects.count == 3, rects.allSatisfy({ $0.count == 6 }) else {
             glassLayer.isHidden = true
             return
@@ -2902,10 +2901,9 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)  // 숨쉬기·흔들기를 따라갈 때 미끄러지는 애니메이션 없이 바로 옮긴다
-        let color = NativeGlass.tintColor(tint)
         for (v, r) in zip(glassViews, rects) {
             NativeGlass.shape(v, frame: NSRect(x: r[0], y: r[1], width: r[2], height: r[3]),
-                              rotation: CGFloat(r[4]), alpha: CGFloat(r[5]), dark: dark, tint: color)
+                              rotation: CGFloat(r[4]), alpha: CGFloat(r[5]), dark: dark)
         }
         CATransaction.commit()
         glassLayer.isHidden = false
@@ -2930,6 +2928,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
             guard let self = self else { return }
             self.scheduleWander(after: Double.random(in: 2.4...6))
             guard self.mode == .desktop, self.wanderEnabled, !self.bubbleOpen, !self.isDragging,
+                  !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,   // 시스템 '동작 줄이기'면 걷지 않는다
                   !self.interactSignal.stopWander,
                   !self.wanderDriver.running, Double.random(in: 0..<1) < 0.6 else { return }
             let vf = self.currentVisibleFrame()
@@ -3004,7 +3003,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
                       let playing = parsePlaybackNotification(name: name, playerState: note.userInfo?["Player State"] as? String),
                       playing != self.musicPlaying else { return }
                 self.musicPlaying = playing
-                if ProSensor.shared.isCollecting { ProSensor.shared.emit(["type": "music", "playing": playing]) }
+                if HostSensor.shared.isCollecting { HostSensor.shared.emit(["type": "music", "playing": playing]) }
                 self.refreshInteractSignal()
             }
         }
@@ -3067,8 +3066,8 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         )
         let prevSec = interactSignal.secure
         guard interactGate.update(next) else { return }
-        if next.secure != prevSec && ProSensor.shared.isCollecting {
-            ProSensor.shared.emit(["type": "secure", "active": next.secure])
+        if next.secure != prevSec && HostSensor.shared.isCollecting {
+            HostSensor.shared.emit(["type": "secure", "active": next.secure])
         }
         if next.stopWander, wanderDriver.running {
             webView?.evaluateJavaScript("window.wanderStop && window.wanderStop();", completionHandler: nil)
@@ -3415,8 +3414,10 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         if mode == .menubar && !bubbleOpen {
             savedDesktopOrigin = savedDesktopOrigin ?? panel.frame.origin
             panel.setFrameOrigin(menubarAnchorOrigin())
+            webView.evaluateJavaScript("window.setBubblePlacement && window.setBubblePlacement(false, false, true);", completionHandler: nil)
+        } else {
+            bringPanelForward()   // 메뉴 막대 모드에서는 자리를 잡은 뒤(setBubbleState) 보인다. ro가 먼저 번쩍이지 않게
         }
-        bringPanelForward()
         webView.evaluateJavaScript("window.toggleBubbleFromHost && window.toggleBubbleFromHost();", completionHandler: nil)
     }
 
@@ -3432,10 +3433,24 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         webView.evaluateJavaScript("window.triggerAction && window.triggerAction('\(code)', 4500);", completionHandler: nil)
     }
 
-    @objc private func selectMaterial(_ sender: NSMenuItem) {
-        guard let code = sender.representedObject as? String else { return }
-        revealPet()
-        webView.evaluateJavaScript("window.setMaterialFromHost && window.setMaterialFromHost('\(code)');", completionHandler: nil)
+    // MARK: 옷장(상태창의 두 번째 페이지)
+    /// 메뉴의 Wardrobe…: 상태창을 열고 옷장 페이지로 넘긴다. 따로 뜨던 코스튬 창은 상태창 안으로 합쳤다(2026-12-14)
+    @objc private func openCostumes() {
+        if mode == .menubar && !bubbleOpen {
+            savedDesktopOrigin = savedDesktopOrigin ?? panel.frame.origin
+            panel.setFrameOrigin(menubarAnchorOrigin())
+            webView.evaluateJavaScript("window.setBubblePlacement && window.setBubblePlacement(false, false, true);", completionHandler: nil)
+        } else {
+            bringPanelForward()
+        }
+        webView.evaluateJavaScript("window.openWardrobeFromHost && window.openWardrobeFromHost();", completionHandler: nil)
+    }
+
+    private func handleCostumeMessage(_ dict: [String: Any]) {
+        // 옷장의 'Get all 3': 펫 서버가 만든 결제 시작 주소(https, /buy)만 브라우저로 연다. 호스트는 연락하지 않는다
+        guard (dict["action"] as? String) == "open", let s = dict["url"] as? String, let url = URL(string: s),
+              url.scheme == "https", url.path == "/buy" else { return }
+        NSWorkspace.shared.open(url)
     }
 
     @objc private func selectLook(_ sender: NSMenuItem) {
@@ -3528,17 +3543,11 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         webView?.evaluateJavaScript("window.setReactState && window.setReactState(\(enabled));", completionHandler: nil)
     }
 
-    @objc private func selectSize(_ sender: NSMenuItem) {
-        guard let code = sender.representedObject as? String else { return }
-        applySize(code)
-    }
-
     /// 크기를 바꾼다(우클릭 메뉴와 설정 칩이 모두 여기로 온다). 값 검증 → 저장 → 웹 화면 → 창 순서다
     private func applySize(_ code: String) {
         guard petSizeScales[code] != nil else { return }
         sizeName = code
         defaults.set(code, forKey: "ro.size")
-        for item in sizeItems { item.state = (item.representedObject as? String) == code ? .on : .off }
         webView?.evaluateJavaScript("window.setPetSize && window.setPetSize('\(code)');", completionHandler: nil)
         guard panel != nil else { return }
         if bubbleOpen {
@@ -3567,7 +3576,6 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
 
     @objc private func toggleWander() {
         wanderEnabled.toggle()
-        wanderItem.state = wanderEnabled ? .on : .off
         defaults.set(wanderEnabled, forKey: "ro.wander.v2")
         webView?.evaluateJavaScript("window.setWanderState && window.setWanderState(\(wanderEnabled));", completionHandler: nil)
     }
@@ -3603,6 +3611,16 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         }
     }
 
+    // 메일 앱에 빈 편지를 연다. 보낼지와 내용은 사용자가 정하고, 제목에는 앱 버전만 담는다
+    @objc private func sendFeedback() {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        var mail = URLComponents()
+        mail.scheme = "mailto"
+        mail.path = "support@getropet.com"
+        mail.queryItems = [URLQueryItem(name: "subject", value: "ro feedback" + (version.map { " (\($0))" } ?? ""))]
+        if let url = mail.url { NSWorkspace.shared.open(url) }
+    }
+
     @objc private func quitApp() {
         NSApp.terminate(nil)
     }
@@ -3618,15 +3636,14 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
             let dy = CGFloat((dict["dy"] as? NSNumber)?.doubleValue ?? 0)
             let target = NSPoint(x: panel.frame.origin.x + dx, y: panel.frame.origin.y - dy)
             panel.setFrameOrigin(clampOrigin(target, size: panel.frame.size))
+        } else if type == "costume" {
+            handleCostumeMessage(dict)
         } else if type == "menu" {
-            // 펫 본체 우클릭(compact=true)은 4항목 집중 메뉴, 패널 내 ⋯ 버튼은 전체 메뉴를 연다
-            let compact = (dict["compact"] as? Bool) ?? false
-            popUpMainMenu(at: NSEvent.mouseLocation, compact: compact)
+            // 웹에서 오는 메뉴 요청은 펫 본체 우클릭뿐이다(상태창의 ⋯ 버튼은 없어졌다). 전체 메뉴는 메뉴 막대 아이콘에서 연다
+            popUpPetMenu(at: NSEvent.mouseLocation)
         } else if type == "status" {
-            let today = (dict["today"] as? NSNumber)?.intValue ?? 0
-            lastToday = today
-            headerTitle.stringValue = miniEdition ? "ro" : recordsTitle(today)
-            if let f = dict["focus"] as? Bool { focusActive = f }
+            if let l = dict["listening"] as? Bool { noticingOn = l }
+            noticingItem?.state = noticingOn ? .on : .off
         } else if type == "bubble" {
             let open = (dict["open"] as? Bool) ?? false
             setBubbleState(open)
@@ -3641,12 +3658,6 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
             }
         } else if type == "dockMenubar" {
             setMode(.menubar)
-        } else if type == "openCheckout" {
-            if let s = dict["url"] as? String, let url = URL(string: s), url.scheme == "https" {
-                NSWorkspace.shared.open(url)
-            }
-        } else if type == "restartLicense" {
-            exit(75)
         } else if type == "look" {
             for item in lookItems {
                 guard let choice = item.representedObject as? [String], choice.count == 2 else { continue }
@@ -3659,7 +3670,6 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         } else if type == "prefs" {
             if let material = dict["material"] as? String {
                 materialName = material
-                for item in matItems { item.state = (item.representedObject as? String) == material ? .on : .off }
             }
             if let lang = dict["lang"] as? String, lang == "en" || lang == "ko" {
                 lookPrefs["lang"] = lang
@@ -3680,7 +3690,7 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         } else if type == "glass" {
             let rects = (dict["rects"] as? [[NSNumber]])?.map { $0.map { $0.doubleValue } } ?? []
             updateGlass(on: (dict["on"] as? Bool) ?? false, rects: rects,
-                        dark: (dict["dark"] as? Bool) ?? false, tint: dict["tint"] as? String)
+                        dark: (dict["dark"] as? Bool) ?? false)
         } else if type == "panelGlass" {
             let rect = (dict["rect"] as? [NSNumber])?.map { $0.doubleValue } ?? []
             updatePanelGlass(on: (dict["on"] as? Bool) ?? false, rect: rect,
@@ -3692,7 +3702,6 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
         } else if type == "toggleWander" {
             let enabled = (dict["enabled"] as? Bool) ?? !wanderEnabled
             wanderEnabled = enabled
-            wanderItem?.state = wanderEnabled ? .on : .off
             defaults.set(wanderEnabled, forKey: "ro.wander.v2")
         } else if type == "clipboardWrite" {
             if let text = dict["text"] as? String { writeSelfClipboard(text) }
@@ -3703,9 +3712,8 @@ final class PetAppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHand
 #if canImport(Sparkle)
 extension PetAppDelegate: SPUUpdaterDelegate {
     // 메뉴 막대 앱은 거의 종료하지 않아서 "종료할 때 설치"로 두면 업데이트가 영영 안 된다.
-    // 꾸미기(mini) 에디션은 하던 일이 없으니 받자마자 설치하고 다시 연다. 기능(pro)은 파일을 옮기는 중일 수 있어 종료 때까지 미룬다.
+    // 펫은 하던 일이 없으니 받자마자 설치하고 다시 연다.
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem, immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
-        guard miniEdition else { return false }
         // 말없이 꺼졌다 켜지면 놀라니까, 알리고 잠깐 뒤에 설치한다
         showToast(L("ro is updating"), L("Restarting in a moment"))
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { immediateInstallHandler() }
@@ -3714,9 +3722,9 @@ extension PetAppDelegate: SPUUpdaterDelegate {
 }
 #endif
 
-// MARK: ro pro 센서 — 표준출력 JSON-Lines. mini에서는 만들지도 않는다. 네트워크 API를 쓰지 않는다(ro eval no_network).
-// 보내는 것: 앞 앱 이름·실행 직후 여부·전체 화면, HID 유휴 초, 카메라·마이크 사용 여부, (손쉬운 사용 권한이 있을 때)
-// 창 전환 3종과 앞 문서 경로. 창 제목·키 입력·화면 내용은 보내지 않는다.
+// MARK: 센서 — 표준출력 JSON-Lines. 첫 실행 동의 뒤에만 켠다. 네트워크 API를 쓰지 않는다(ro eval no_network).
+// 보내는 것: 앞 앱 이름·실행 직후 여부·전체 화면, HID 유휴 초, 카메라·마이크 사용 여부.
+// 창 제목·문서 경로·키 입력·화면 내용은 보내지 않는다.
 
 enum IdleBucket: String { case typing, active, away }
 
@@ -3826,28 +3834,19 @@ final class CaptureWatch {
     }
 }
 
-final class ProSensor {
-    static let shared = ProSensor()
-    private let out = DispatchQueue(label: "ro.pro.out")
-    private let axQueue = DispatchQueue(label: "ro.pro.ax", qos: .utility)   // Finder·문서 조회는 여기서만(직렬)
+final class HostSensor {
+    static let shared = HostSensor()
+    private let out = DispatchQueue(label: "ro.sensor.out")
     private var idle = IdleTracker()
     private let capture = CaptureWatch()
     private var launched: [pid_t: TimeInterval] = [:]
     private var timer: Timer?
-    private var axObserver: AXObserver?
-    private var axPid: pid_t = 0
-    private var axWork: DispatchWorkItem?
-    private var axTrusted = false
-    private var lastAxDoc: String? = nil
     private var frontPid: pid_t = 0
     private var frontFull = false
     private var pipeStarted = false
     private var wsObservers: [NSObjectProtocol] = []
     private var captureStarted = false
     private(set) var isCollecting = false
-    static let axDelay = 0.25
-    private let axNames = [kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification,
-                           kAXWindowCreatedNotification, kAXTitleChangedNotification]   // Finder 단일 창 이동 감지 포함(AXUIElementDestroyed는 초당 14회 소음이라 제외)
     var onCommand: (([String: Any]) -> Void)?
 
     func emit(_ d: [String: Any]) {
@@ -3895,16 +3894,9 @@ final class ProSensor {
             let nc = NSWorkspace.shared.notificationCenter
             wsObservers.forEach { nc.removeObserver($0) }
             wsObservers.removeAll()
-            axWork?.cancel()
-            if let o = axObserver {
-                CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
-            }
-            axObserver = nil
-            axPid = 0
             return
         }
-        axTrusted = AXIsProcessTrusted()   // 묻지 않는다. 없으면 NSWorkspace+HIDIdleTime만 쓰고 poll()에서 다시 확인한다
-        emit(["type": "ready", "ax": axTrusted])
+        emit(["type": "ready"])
         let nc = NSWorkspace.shared.notificationCenter
         let me = ProcessInfo.processInfo.processIdentifier
         wsObservers.append(nc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
@@ -3945,84 +3937,20 @@ final class ProSensor {
         launched = launched.filter { now - $0.value < 60 }
         frontPid = pid
         frontFull = isFullScreen(pid: pid)
-        lastAxDoc = nil
         emit(["type": "front", "app": app.localizedName ?? "", "bundle": app.bundleIdentifier ?? "",
               "launched": justLaunched, "fullscreen": frontFull])
-        if axTrusted { follow(pid); axFired(kAXFocusedWindowChangedNotification) }
     }
 
     private func poll() {
-        let nowTrusted = AXIsProcessTrusted()
-        if nowTrusted != axTrusted {
-            axTrusted = nowTrusted
-            emit(["type": "ready", "ax": axTrusted])
-            if axTrusted, frontPid != 0 {
-                follow(frontPid)
-                axFired(kAXFocusedWindowChangedNotification)
-            }
-        }
         if let s = hidIdleSeconds(), idle.shouldSend(seconds: s, now: ProcessInfo.processInfo.systemUptime) {
             emit(["type": "idle", "seconds": s])
         }
-    }
-
-    fileprivate func axFired(_ name: String) {   // 마지막 알림에서 250ms 조용하면 한 번만 조회한다
-        axWork?.cancel()
-        let pid = axPid
-        let work = DispatchWorkItem { [weak self] in
-            self?.axQueue.async { self?.document(pid: pid, event: name) }
-        }
-        axWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + ProSensor.axDelay, execute: work)
-    }
-
-    private func follow(_ pid: pid_t) {
-        if pid == axPid, axObserver != nil { return }
-        if let o = axObserver {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
-        }
-        axObserver = nil
-        axPid = pid
-        var obs: AXObserver?
-        let callback: AXObserverCallback = { _, _, name, refcon in
-            guard let refcon = refcon else { return }
-            Unmanaged<ProSensor>.fromOpaque(refcon).takeUnretainedValue().axFired(name as String)
-        }
-        guard AXObserverCreate(pid, callback, &obs) == .success, let o = obs else { return }
-        let element = AXUIElementCreateApplication(pid)
-        let ref = Unmanaged.passUnretained(self).toOpaque()
-        for n in axNames { AXObserverAddNotification(o, element, n as CFString, ref) }
-        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(o), .defaultMode)
-        axObserver = o
-    }
-
-    private func document(pid: pid_t, event: String) {
-        let app = AXUIElementCreateApplication(pid)
-        AXUIElementSetMessagingTimeout(app, 1.5)
-        var win: CFTypeRef?
-        var path: Any = NSNull()
-        if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &win) == .success, let w = win {
-            var doc: CFTypeRef?
-            if AXUIElementCopyAttributeValue(w as! AXUIElement, kAXDocumentAttribute as CFString, &doc) == .success,
-               let s = doc as? String, let url = URL(string: s), url.isFileURL {
-                path = url.path
-            }
-        }
-        let docStr = path as? String
-        if event == kAXTitleChangedNotification {
-            guard let s = docStr, s != lastAxDoc else { return }
-        }
-        lastAxDoc = docStr
-        let short = ["AXFocusedWindowChanged": "focused_window", "AXMainWindowChanged": "main_window",
-                     "AXWindowCreated": "window_created", "AXTitleChanged": "title_changed"][event] ?? "window"
-        emit(["type": "ax", "event": short, "document": path])
     }
 }
 
 var urlArg = "http://127.0.0.1:8765/"
 var wanderArg = true   // 걷기가 기본이다(2026-12-01). 끄려면 --no-wander
-var miniArg = false
-var proArg = false
+var pipeArg = false
 var sensorOnlyArg = false
 var noKillArg = false
 let args = CommandLine.arguments
@@ -4037,11 +3965,8 @@ while i < args.count {
     } else if args[i] == "--wander" {
         wanderArg = true
         i += 1
-    } else if args[i] == "--mini" {
-        miniArg = true
-        i += 1
-    } else if args[i] == "--pro" {
-        proArg = true
+    } else if args[i] == "--pipe" {
+        pipeArg = true
         i += 1
     } else if args[i] == "--sensor" {
         sensorOnlyArg = true
@@ -4060,13 +3985,11 @@ while i < args.count {
 let app = NSApplication.shared
 if sensorOnlyArg {
     app.setActivationPolicy(.accessory)
-    ProSensor.shared.start()
+    HostSensor.shared.start()
     app.run()
 } else {
     let delegate = PetAppDelegate(url: urlArg, wander: wanderArg)
-    delegate.miniEdition = miniArg
-    delegate.proSensor = proArg && !miniArg   // 시작 시 센서는 pro에서만 바로 켜고, mini는 동의 명령(sensor: true)을 받은 뒤에 켠다
-    delegate.pipeEnabled = proArg || miniArg
+    delegate.pipeEnabled = pipeArg
     delegate.noKill = noKillArg
     app.delegate = delegate
     app.run()

@@ -19,7 +19,6 @@ FONT_TARGET = {"12px", "13px", "15px", "20px"}  # 11px 폐지(2026-11-23, UX-STA
 RADIUS_OFF_TARGET_MAX = 2
 FONT_OFF_TARGET_MAX = 0
 # 주황 점은 사람이 판단할 예외 표시에만(색감 A, 2026-11-01): 확인할 일 점, 기록 정리의 '확인 필요' 점.
-# ro 몸통의 주황은 --ro-orange로 따로 둔다(사용자 결정, 2026-11-07)
 ACCENT_ALLOWED = {".attn-dot", ".rec-org-dot"}
 
 
@@ -127,12 +126,6 @@ class DesignLintTest(unittest.TestCase):
                     lc = apca(theme[fg], theme[bg])
                     self.assertGreaterEqual(lc, 75, f"{name} {fg} on {bg} = Lc {lc:.1f}")
         self.assertGreaterEqual(apca(light["--accent-text"], light["--panel-bg"]), 75)
-
-    def test_ro_orange_is_softer_than_accent_and_keeps_ink_eyes(self):
-        light, _ = _themes()
-        self.assertEqual(light["--ro-orange"], "#F3874E")
-        self.assertGreaterEqual(contrast(light["--ro-orange"], light["--ink"]), 4.5)
-        self.assertGreater(contrast(light["--ro-orange"], light["--ink"]), contrast(light["--accent"], light["--ink"]))
 
     def test_text_on_accent_is_ink_not_white(self):
         # 주황 위 흰 글자는 3.3:1로 본문 기준 미달, 잉크는 5.3:1

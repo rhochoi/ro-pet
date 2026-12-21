@@ -8,7 +8,8 @@
 - 답이 없어도 다시 확인하지 않는다(점심은 하루 한 번, 휴식 제안은 BREAK_REOFFER 간격).
 - 날씨는 실제로 알 때만 말한다. 지금은 날씨 출처가 없어서 쌀쌀한 날 문구는 ctx["weather"]=="chilly"일 때만 나간다.
 - 조용히 두기(꺼짐·집중 모드·전체 화면·카메라/마이크·보안 입력) 중에는 아무것도 내지 않는다.
-- 휴식 제안은 앞 앱·입력 멈춤 센서(동의 뒤에만 들어옴)로 '연속 작업 시간'을 알 때만 나간다. 센서가 없으면 때(아침·점심·저녁) 안부만 간다.
+- 첫 실행 동의 전·거절 뒤에는 아무 말도 하지 않는다(2026-12-09 사용자 결정). 입력 멈춤 센서는 동의 뒤에만 들어오고,
+  센서가 없으면 지금 타이핑 중인지 알 수 없어서 때 안부도 내지 않는다.
 - 말 거는 때는 시각표가 아니라 '지금 받아줄 만한 순간인가'로 정한다: 타이핑 중이면 기다리고, 입력이 잠깐 멈춘 틈이나 막 돌아온 때만 말한다.
 - 얼마나 자주 말할지는 이 사람의 반응으로 배운다(patience): 무시되면 간격이 늘고, 받아주면 줄어든다. 하루 지나면 절반만 남긴다.
 - 제안하기 자리(`offer`)는 같은 문을 지난다. 상한·간격·조용히 두기를 건너뛰는 제안은 없다.
@@ -45,42 +46,43 @@ EVENING_FROM = 18 * 60
 CHAR_MS = 45               # 호스트가 한 글자 치는 시간
 FILE = "companion/state.json"   # 하위 폴더: 펫의 홈 *.json 서명(디스크 재읽기 판단)을 건드리지 않는다
 
-# 문구: key → (ko, en). 상황 하나에 한 문장, 제안은 하나만, 지시·재촉·죄책감 없이.
+# 문구: key → (ko, en). 상황 하나에 한 문장, 제안은 의문형 하나만, 지시·재촉·죄책감 없이.
+# ro는 1인칭(ko는 주어를 거의 생략, 쓰면 '저'), 이름을 쓰면 소문자 ro. 생김새(입·눈·귀·둥근 몸) 이야기와 ro가 알 수 없는 단정은 쓰지 않는다(감사 2026-12-11 #5).
 LINES = {
-    "morning": ("잘 잤어요? Ro는 충전 완료! 오늘도 천천히 시작해봐요.",
-                "Sleep well? Ro is fully charged. Ease into the day."),
-    "chilly": ("오늘 쌀쌀하네요. 외투 챙겼어요? Ro는 따뜻한 데서 기다릴게요.",
-               "Chilly today. Got your coat? Ro will wait somewhere warm."),
-    "lunch": ("점심 먹었어요? 아직이면 맛있는 거 챙겨 먹어요. Ro는 메뉴 구경할게요.",
-              "Had lunch? If not, go get something good. Ro will browse the menu."),
-    "break": ("{dur} 작업 중, 차 한잔 하고 오는 건 어때요?",
-              "{dur} in. How about a cup of tea?"),
-    "tea": ("차 한 잔 하고 올래요? Ro는 컵을 못 들지만, 여기서 기다리는 건 할 수 있어요.",
-            "Tea break? Ro can't hold a cup, but can hold the fort."),
-    "water": ("Ro는 입이 없지만 물은 권할 수 있어요. 물 한 모금 하고 올까요?",
-              "Ro has no mouth, but can still recommend water. A sip?"),
-    "eyes": ("화면 오래 봤죠? 저는 눈이 두 개지만 대신 못 쉬니까, 당신이라도 먼 데 보고 와요.",
-             "Long time on the screen. Ro has two eyes but can't rest yours. Look far away for a bit."),
-    "stretch": ("어깨가 귀까지 올라왔어요. Ro는 귀가 없어서 못 내려주니, 기지개 한 번 켜요.",
-                "Your shoulders are up by your ears. Ro has no ears to lower them. Stretch once."),
-    "walk": ("창가까지 잠깐 걸어가볼래요? Ro는 실내 대기 전문이라 여기 있을게요.",
-             "Walk to the window for a moment? Ro is an indoor specialist and will stay."),
-    "hands": ("키보드도 숨은 쉬어야죠. 손가락 잠깐 풀고, 차 한 잔 하고 와요.",
-              "Even keyboards need to breathe. Loosen your fingers, grab some tea."),
-    "sleepy": ("오후의 로딩 화면이 길어졌나 봐요. 물 한 모금, 어깨 한 번 돌리고 다시 와요.",
-               "The afternoon loading screen is long. A sip of water, a shoulder roll, then back."),
-    "back_tea": ("다녀왔어요? 찻잔은 비었고 Ro는 여전히 여기 있어요. 천천히 다시 시작해요.",
-                 "Back? The cup is empty and Ro is still here. Ease back in."),
-    "back_stretch": ("어깨 펴졌나요? Ro는 그대로 둥글지만, 조금 가벼워졌으면 좋겠어요.",
-                     "Shoulders better? Ro is still round, but hopes you feel lighter."),
-    "back_walk": ("바깥 공기 어땠어요? Ro는 실내를 지키느라 못 봤네요. 이제 같이 다시 해요.",
-                  "How was the fresh air? Ro stayed in. Let's get back to it together."),
-    "day_ask": ("오늘 하루 어땠어요? 말하고 싶으면 들려줘요. 그냥 같이 있어도 좋아요.",
-                "How was your day? Tell me if you like. Just being here is fine too."),
-    "wrap": ("오늘은 여기까지 해도 괜찮아요. 저장은 확인하고, Ro랑 같이 퇴근해요.",
-             "It's fine to stop here. Check your saves and clock out with Ro."),
-    "late": ("이 시간까지 같이 일하다니, Ro도 야근수당이 필요해요. 우리 슬슬 마무리할까요?",
-             "Working this late together. Ro wants overtime pay too. Wrap up soon?"),
+    "morning": ("잘 잤어요? 저는 충전 다 했어요. 오늘도 천천히 시작해요.",
+               "Sleep well? I'm all charged up. No rush this morning."),
+    "chilly": ("오늘 쌀쌀하네요. 따뜻하게 입고 나왔어요?",
+              "Chilly today. Did you bring something warm?"),
+    "lunch": ("점심 먹었어요? 저는 여기서 메뉴 구경만 할게요.",
+             "Had lunch? I'll just be here browsing the menu."),
+    "break": ("벌써 {dur}째예요. 차 한잔 어때요?",
+             "{dur} in. How about a cup of tea?"),
+    "tea": ("차 한잔 하고 올래요? 자리는 제가 지킬게요.",
+           "Tea break? I'll hold the fort."),
+    "water": ("물 한 모금 어때요? 여기서 기다릴게요.",
+             "A sip of water? I'll be right here."),
+    "eyes": ("화면을 오래 봤네요. 잠깐 먼 데 볼래요?",
+            "Been a while on the screen. Want to look somewhere far for a moment?"),
+    "stretch": ("한참 일했네요. 기지개 한 번 어때요?",
+               "You've been at it a while. A quick stretch?"),
+    "walk": ("창가까지 잠깐 걸어볼래요? 저는 여기서 기다릴게요.",
+            "A short walk to the window? I'll wait here."),
+    "hands": ("손가락도 잠깐 쉬어 볼까요? 키보드는 제가 봐 둘게요.",
+             "A little rest for your fingers? I'll watch the keyboard."),
+    "sleepy": ("나른한 오후네요. 물 한 모금 어때요?",
+              "The afternoon is loading slowly. A sip of water?"),
+    "back_tea": ("다녀왔어요? 천천히 다시 시작해요.",
+                "Welcome back. No rush getting started."),
+    "back_stretch": ("다녀왔어요? 좀 개운해졌으면 좋겠어요.",
+                    "Back? I hope you feel a little lighter."),
+    "back_walk": ("바깥 공기 어땠어요? 자리는 그대로 지켜 뒀어요.",
+                 "How was the fresh air? I kept your spot."),
+    "day_ask": ("오늘 하루 어땠어요? 어떤 하루였든 저는 여기 있었어요.",
+               "How was your day? I'm right here either way."),
+    "wrap": ("오늘은 여기까지 해도 괜찮아요. 저장은 했죠?",
+            "It's fine to stop here. Everything saved?"),
+    "late": ("이 시간까지 같이 일하다니, 저도 야근수당 받고 싶어요. 슬슬 마무리할까요?",
+            "Working this late together? I want overtime pay too. Wrap up soon?"),
 }
 # 휴식 제안 돌려 쓰기. 첫 제안은 시간이 들어간 기본 문구, 그다음은 이 순서로 돈다
 BREAK_CYCLE = ("tea", "water", "eyes", "stretch", "walk", "hands")
@@ -185,11 +187,11 @@ class Companion:
 
     def _quiet(self, ctx):
         return bool(ctx.get("quiet") or ctx.get("focus") or ctx.get("fullscreen") or ctx.get("capture")
-                    or ctx.get("secure"))
+                    or ctx.get("secure") or ctx.get("consented") is False)
 
     def _present(self):
-        """지금 앞에 있다고 볼 수 있는가. 센서가 없으면 모르니 있다고 본다(때 안부만 쓰는 경로)."""
-        return not self.sensing or self.work_start is not None
+        """지금 앞에 있다고 볼 수 있는가. 센서가 없으면 모르니 없다고 본다(동의 전에는 말하지 않는다)."""
+        return self.sensing and self.work_start is not None
 
     def _learn(self, outcome):
         self.patience = min(PATIENCE_MAX, max(PATIENCE_MIN, self.patience * PATIENCE_ON[outcome]))
@@ -204,10 +206,10 @@ class Companion:
                 self._save()
 
     def receptive(self, now):
-        """지금 말을 걸어도 되는 순간인가. 센서가 없으면 알 수 없으니 그렇다고 본다(때 안부 경로).
+        """지금 말을 걸어도 되는 순간인가. 센서가 없으면 알 수 없으니 아니다(동의 전에는 말하지 않는다).
         타이핑 중이면 아니다. 입력이 PAUSE_MIN 이상 멈췄거나, 막 돌아온/켠 때는 맞다. 센서 소식이 끊겼으면 모르니 아니다."""
         if not self.sensing:
-            return True
+            return False
         if self.idle_at is None or now - self.idle_at > STALE_SENSOR:
             return False
         if self.work_start is not None and now - self.work_start < RETURN_GRACE:

@@ -30,3 +30,15 @@ def update(home=HOME, **changes):
         data.update(changes)
         fsutil.atomic_write(Path(home).expanduser() / NAME, json.dumps(data, ensure_ascii=False, indent=2))
     return data
+
+
+def merge(home=HOME, key="", changes=None, keep=None):
+    """key 항목(dict)에 changes를 합쳐 쓴다. 읽기·합치기·쓰기를 한 잠금 안에서 해서,
+    거의 동시에 온 두 저장(예: 상태창 색과 ro 색)이 서로를 지우지 않는다. keep이 있으면 그 키만 남긴다."""
+    with fsutil.locked(Path(home).expanduser() / (NAME + ".lock")):
+        data = load(home)
+        cur = data.get(key) if isinstance(data.get(key), dict) else {}
+        new = {**cur, **(changes or {})}
+        data[key] = {k: v for k, v in new.items() if keep is None or k in keep}
+        fsutil.atomic_write(Path(home).expanduser() / NAME, json.dumps(data, ensure_ascii=False, indent=2))
+    return data[key]

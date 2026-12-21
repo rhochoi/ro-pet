@@ -3,17 +3,14 @@ import os
 
 os.environ.setdefault("RO_LANG", "source")  # 화면 문구는 번역 전 원문으로 검사한다
 import os
-import json
 import re
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
-from urllib.parse import urlsplit
 
-from ro import log, mapper, pet
+from ro import log, pet
 from tests._pet_browser import launch_chromium
 
 try:
@@ -34,10 +31,7 @@ class PetLayoutTest(unittest.TestCase):
         cls.addClassCleanup(cls.tmp.cleanup)
         for i in range(3):
             log.append("note", f"ro.bot 샘플 기록 {i}", log_dir=cls.tmp.name)
-        mp = str(Path(cls.tmp.name) / "map.json")
-        mapper.save_map({"projects": [{"name": "ro.bot", "path": cls.tmp.name, "languages": [], "git": None}],
-                         "tools": {}}, mp)
-        cls.rt = pet.PetRuntime(home=cls.tmp.name, log_dir=cls.tmp.name, map_path=mp)
+        cls.rt = pet.PetRuntime(home=cls.tmp.name, log_dir=cls.tmp.name)
         cls.fs = tempfile.TemporaryDirectory()  # 정리 대상은 감사 대상 밖에 둔다
         cls.addClassCleanup(cls.fs.cleanup)
         cls.org_root = Path(cls.fs.name).resolve() / "downloads"
@@ -58,6 +52,8 @@ class PetLayoutTest(unittest.TestCase):
         page.goto(self.url)
         page.wait_for_selector("#stage")
         page.evaluate("setBubbleOpen(true)")
+        page.wait_for_selector("#paneNotes", state="visible")   # 메모가 첫 페이지, 꾸미기는 아이콘으로 연다
+        page.click("#lookBtn")
         page.wait_for_selector("#paneSettings", state="visible")
         return page
 
@@ -69,6 +65,80 @@ class PetLayoutTest(unittest.TestCase):
         page.click('[data-mat="glass"]')
         page.wait_for_function("document.querySelector('#toast').innerText.includes('reverted')")
         self.assertEqual(set(page.evaluate("document.body.className").split()), set(before.split()))
+
+    def test_under_the_menu_bar_only_the_window_shows_and_ro_comes_for_the_wardrobe(self):
+        ctx = self.browser.new_context(viewport={"width": 344, "height": 676}, reduced_motion="reduce")   # 호스트의 크게 크기 창
+        self.addCleanup(ctx.close)
+        page = ctx.new_page()
+        page.goto(self.url)
+        page.wait_for_selector("#stage")
+        page.evaluate("setPetSize('big'); setBubbleOpen(true); setBubblePlacement(false, false, true)")
+        page.wait_for_timeout(300)
+        self.assertFalse(page.is_visible("#roBot"))       # ro는 이미 메뉴 막대에 있다
+        page.click("#wardrobeBtn"); page.wait_for_timeout(400)
+        self.assertTrue(page.is_visible("#roBot"))        # 옷장에서는 입어 보는 거울
+        b, r = page.evaluate("[bubble, document.getElementById('roBot')].map(e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom, r.left, r.right]; })")
+        self.assertAlmostEqual(b[0], 6, delta=1)          # 메뉴 막대 바로 밑
+        self.assertGreater(r[0], b[1])                    # ro는 창에 가리지 않고 그 아래
+        self.assertLessEqual(r[1], 676)
+        self.assertGreaterEqual(b[2], 0); self.assertLessEqual(b[3], 344)
+        page.evaluate("setBubblePlacement(false, false)")
+        self.assertFalse(page.evaluate("document.body.classList.contains('under-bar')"))
+        page.click("#pageBack")
+        self.assertTrue(page.is_visible("#roBot"))        # 데스크톱에서는 늘 보인다
+
+    def test_wardrobe_flips_the_same_window_and_leaving_puts_a_try_on_back(self):
+        page = self.open_page()
+        page.route("**/api/costume/state", lambda route: route.fulfill(status=200, content_type="application/json",
+            body='{"ok": true, "owned": [], "worn": "none", "open": true, "price": "$4.99", "pending": false}'))
+        before = page.evaluate("bubble.getBoundingClientRect().height")
+        page.click("#pageBack")
+        page.click("#wardrobeBtn")
+        page.wait_for_function("document.getElementById('wardFact').textContent.length > 0")
+        self.assertEqual(page.evaluate("bubble.dataset.page"), "wardrobe")
+        self.assertAlmostEqual(page.evaluate("bubble.getBoundingClientRect().height"), before, delta=0.5)   # 창 높이가 그대로
+        page.click('#paneWardrobe .obj[data-k="hat"]')
+        self.assertEqual(page.evaluate("petWrap.dataset.costume"), "hat")                 # 바로 아래 ro가 입는다
+        self.assertTrue(page.is_visible("#wardKeep"))
+        self.assertIn("$4.99", page.inner_text("#wardKeep"))
+        page.click("#pageBack")                                                             # 떠나면 입어 보기가 풀린다
+        self.assertEqual(page.evaluate("bubble.dataset.page"), "notes")
+        page.wait_for_function("petWrap.dataset.costume === 'none'")
+
+    def test_changing_a_setting_gets_one_answer_from_the_body(self):
+        # 몸으로 답하기: 값이 바뀔 때만 한 번. 같은 값을 다시 누르면 아무것도 하지 않는다
+        ctx = self.browser.new_context(viewport={"width": 388, "height": 760}, reduced_motion="no-preference")
+        self.addCleanup(ctx.close)
+        page = ctx.new_page()
+        page.goto(self.url)
+        page.wait_for_selector("#stage")
+        page.evaluate("setBubbleOpen(true)")
+        page.click("#lookBtn")
+        page.wait_for_function("getComputedStyle(paneSettings).opacity === '1'")   # 페이지가 다 넘어온 뒤에 누른다
+        # 반응은 0.4초만 남는다. 부하가 큰 기계에서도 놓치지 않게 붙는 순간을 기록해 본다
+        page.evaluate("""window.__ans = []; new MutationObserver(() => { if (petWrap.dataset.answer) __ans.push(petWrap.dataset.answer);
+                           if (window.__blink && eyeL.classList.contains('blink')) __ans.push('blink'); })
+                         .observe(document.body, {subtree: true, attributes: true, attributeFilter: ['data-answer', 'class']})""")
+        answers = lambda: page.evaluate("[...new Set(__ans.splice(0))]")
+        page.click('[data-size="big"]')
+        page.wait_for_function("!petWrap.dataset.answer")
+        self.assertEqual(answers(), ["stretch"])
+        page.click('[data-size="big"]')
+        self.assertEqual(answers(), [])                     # 같은 값을 다시 누르면 아무것도 하지 않는다
+        page.click('[data-walk="off"]')
+        page.wait_for_function("!petWrap.dataset.answer")
+        self.assertEqual(answers(), ["settle"])
+        page.click('[data-walk="on"]')
+        page.wait_for_function("!petWrap.dataset.answer")
+        self.assertEqual(answers(), ["hop"])
+        page.evaluate("window.__blink = true")   # 저절로 하는 눈 깜박임과 섞이지 않게 여기서부터만 본다
+        page.click('[data-mat="glass"]')
+        page.wait_for_function("__ans.includes('blink')")
+
+    def test_no_body_answer_under_reduced_motion(self):
+        page = self.open_page()   # reduced_motion="reduce"
+        page.click('[data-size="big"]')
+        self.assertIsNone(page.evaluate("petWrap.dataset.answer || null"))
 
     def test_reopened_panel_stays_inside_after_dragging_pet(self):
         page = self.open_page()
@@ -106,8 +176,10 @@ class PetLayoutTest(unittest.TestCase):
             const visible = el => el.checkVisibility() && el.getBoundingClientRect().width > 0;
             const groups = [...document.querySelectorAll('#paneSettings .segmented')].filter(visible);
             return {
-              insets: groups.filter(g => g.closest('.setting-inline') === null)   // Walking은 한 줄에 라벨과 나란히 오른쪽에 붙는다
-                .map(g => { const r = g.getBoundingClientRect(); return [r.left - b.left, b.right - r.right]; }),
+              insets: groups.map(g => { const r = g.getBoundingClientRect(); return [r.left - b.left, b.right - r.right]; }),
+              titles: [...new Set([...document.querySelectorAll('#paneSettings .block-title')]
+                .map(t => { const r = t.getBoundingClientRect(), g = t.nextElementSibling.getBoundingClientRect();
+                            return [Math.round(r.left - b.left), r.bottom <= g.top + 0.5]; }).map(String))],   // 네 줄 모두 이름이 위, 같은 왼쪽
               groupHeights: [...new Set(groups.map(g => Math.round(g.getBoundingClientRect().height)))],
               count: groups.length,
             };
@@ -116,6 +188,31 @@ class PetLayoutTest(unittest.TestCase):
         for left, right in got["insets"]:
             self.assertAlmostEqual(left, right, delta=1)
         self.assertEqual(len(got["groupHeights"]), 1)
+        self.assertEqual(len(got["titles"]), 1, got["titles"])
+        self.assertIn("true", got["titles"][0])
+
+    def test_style_pane_uses_only_the_spacing_scale(self):
+        # 간격은 4·8·16·24px만: 창 안쪽 24, 머리줄 아래 16, 줄 사이 24, 이름과 컨트롤 사이 8. 머리줄 버튼은 줄 안에 든다
+        page = self.open_page()
+        got = page.evaluate("""() => {
+            const b = bubble.getBoundingClientRect(), bw = parseFloat(getComputedStyle(bubble).borderTopWidth);
+            const top = bubbleTop.getBoundingClientRect();
+            const titles = [...document.querySelectorAll('#paneSettings .block-title')].map(t => t.getBoundingClientRect());
+            const groups = [...document.querySelectorAll('#paneSettings .segmented')].map(g => g.getBoundingClientRect());
+            return {
+              inset: [top.top - b.top - bw, top.left - b.left - bw, b.bottom - groups.at(-1).bottom - bw],
+              underHeader: titles[0].top - top.bottom,
+              titleToGroup: titles.map((t, i) => groups[i].top - t.bottom),
+              betweenRows: groups.slice(0, -1).map((g, i) => titles[i + 1].top - g.bottom),
+              btnsInside: [...document.querySelectorAll('.top-right button')].filter(x => x.offsetParent).every(x => {
+                const r = x.getBoundingClientRect(); return r.top >= top.top - 0.5 && r.bottom <= top.bottom + 0.5; }),
+            };
+        }""")
+        self.assertEqual([round(v) for v in got["inset"]], [24, 24, 24])
+        self.assertEqual(round(got["underHeader"]), 16)
+        self.assertEqual({round(v) for v in got["titleToGroup"]}, {8})
+        self.assertEqual({round(v) for v in got["betweenRows"]}, {24})
+        self.assertTrue(got["btnsInside"])
 
 
 @unittest.skipUnless(shutil.which("node"), "JS blur 단위 검사에 node 필요")
@@ -127,7 +224,7 @@ class PetBlurTest(unittest.TestCase):
 const assert = require('node:assert/strict');
 let now = 1000, hidden = true, blur;
 const performance = {now: () => now};
-const bubble = {classList: {contains: () => hidden, toggle: (_, v) => {hidden = v;}}};
+const bubble = {dataset: {page: 'look'}, classList: {contains: () => hidden, toggle: (_, v) => {hidden = v;}}};
 const window = {addEventListener: (name, fn) => {assert.equal(name, 'blur'); blur = fn;}};
 const askInput = {value: ''};
 const writeCard = {style: {display: 'none'}};
@@ -137,6 +234,7 @@ const document = {getElementById: (id) => ({connWin, palette})[id], querySelecto
 const isNativeHost = true, notifyHost = () => {};
 const syncPanelGlass = () => {};
 const latestState = null;
+const setPage = () => {}, RoNote = {flush() {}, focusEnd() {}, load() {}};   // 메모장(2026-12-15): 닫을 때 저장·첫 페이지로
 let bubbleOpenedAt = 0;
 SOURCE
 function reset() {

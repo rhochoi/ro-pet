@@ -4,17 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ro-pet"
-version = "0.6.3"
-description = "ro — desktop pet and local-first Mac assistant (free mini & licensed pro)"
+version = "0.11.0"
+description = "ro — a quiet desktop pet for macOS"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = []
 
-[project.optional-dependencies]
-serial = ["pyserial"]
-
 [project.scripts]
-ro = "ro.cli:main"
+ro = "ro.__main__:main"
 ro-pet = "ro_pet.__main__:main"
 
 [tool.hatch.build.targets.wheel]

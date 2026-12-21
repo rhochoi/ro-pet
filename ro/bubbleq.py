@@ -177,7 +177,8 @@ class BubbleQ:
         self.sender = sender or Sender()
         self.root = Path(home).expanduser()
         self.state = {"first_seen": None, "shown": {}, "last_shown": None, "streak": 0, "q16_done": False,
-                      "muted": False, "completed": False, "customized_at": None, "reactions": 0}
+                      "muted": False, "completed": False, "customized_at": None, "reactions": 0,
+                      "send": None}          # 보낼지 한 번 정한 답(True/False). 정하면 다시 묻지 않는다(사용자 결정 2026-12-12)
         self.tags = {}              # 사건 이름 → 일어난 시각(메모리에만)
         self.idle_s = None
         self.idle_at = None
@@ -200,6 +201,8 @@ class BubbleQ:
                     self.state[k] = data[k]
             if not isinstance(self.state["shown"], dict):
                 self.state["shown"] = {}
+            if self.state["send"] not in (None, True, False):
+                self.state["send"] = None
 
     def _save(self):
         try:
@@ -262,6 +265,7 @@ class BubbleQ:
         """설정에서 사용자가 다시 켰다: 중지했던 것(연속 무시·빈도 응답)을 풀어 준다. 끝난 시퀀스는 되살리지 않는다."""
         self.state["muted"] = False
         self.state["streak"] = 0
+        self.state["send"] = None   # 껐다 켜면 보낼지는 한 번 다시 묻는다
         self._save()
 
     def day_index(self, now):
@@ -389,7 +393,8 @@ class BubbleQ:
         self._save()
 
     def answer(self, pid, code, text=None, latency_ms=0, mode="desktop", wander=False, now=None):
-        """탭 한 번 또는 한 줄 입력. 반환: (레코드, 승인 질문을 띄울지) 또는 None(모르는 줄·이상한 값은 버린다)."""
+        """탭 한 번 또는 한 줄 입력. 반환: (레코드, 승인 질문을 띄울지) 또는 None(모르는 줄·이상한 값은 버린다).
+        보낼지는 처음 한 번만 묻는다. 이미 '보내기'로 정했으면 묻지 않고 auto_send()가 참이다."""
         now = self.clock() if now is None else now
         p = self.pending
         if not p or p["id"] != pid or p["shown_at"] is None:
@@ -404,10 +409,14 @@ class BubbleQ:
         if p["qid"] == qc.FREQ and rec["choice_code"] == qc.MUTE_CODE:
             self.state["muted"] = True
         self._finish(p, rec, now)
-        ask = bool(self.sender.available())
-        if ask:
+        ok = bool(self.sender.available()) and self.state["send"] is not False
+        if ok:
             self._awaiting[pid] = rec
-        return rec, ask
+        return rec, ok and self.state["send"] is None
+
+    def auto_send(self):
+        """전에 '보내기'로 정했다: 방금 답한 줄을 묻지 않고 consent(pid, True)로 보내도 된다."""
+        return self.state["send"] is True and bool(self.sender.available())
 
     def dismiss(self, pid, reason="closed", latency_ms=0, mode="desktop", wander=False, now=None):
         """닫거나 무시했다. 조용히 사라지고 dismissed로 남긴다. 1초 안에 닫았거나 무시했으면 연속 횟수가 는다."""
@@ -426,8 +435,12 @@ class BubbleQ:
         return rec
 
     def consent(self, pid, send):
-        """사용자가 '이 답만' 보내도 된다고 눌렀을 때만 보낸다. 반환: 실제로 보냈는지."""
+        """사용자가 보내도 된다고 정했을 때만 보낸다. 반환: 실제로 보냈는지.
+        승인 줄의 답(보내기/내 Mac에만)은 기억해서 다음부터 다시 묻지 않는다."""
         rec = self._awaiting.pop(pid, None)
+        if rec is not None and self.state["send"] is None:
+            self.state["send"] = bool(send)
+            self._save()
         if rec is None or not send or not self.sender.available():
             return False
         try:
@@ -437,6 +450,28 @@ class BubbleQ:
             return False
 
     # ---- 보기·지우기 ----
+    def answers_text(self, lang="ko"):
+        """'내 답 보기'에 보여 줄 글. 코드 대신 질문과 고른 답을 읽게 한다. 저장 형식은 바꾸지 않는다."""
+        ko = lang == "ko"
+        out = []
+        for rec in self.records()[-60:]:
+            try:
+                q = qc.BY_ID[rec["question_id"]]
+                day = int(rec["context"]["days_since_install"]) + 1
+                if rec["dismissed"]:
+                    answer = "답하지 않고 닫았어요" if ko else "Closed without answering"
+                elif rec["free_text"]:
+                    answer = f"“{rec['free_text']}”"
+                elif rec["choice_code"] == qc.TEXT_SKIP:
+                    answer = qc.UI["skip"][lang]
+                else:
+                    answer = next(c[lang] for c in q["choices"] if c["code"] == rec["choice_code"])
+            except (KeyError, TypeError, ValueError, StopIteration):
+                continue   # 모르는 문항·손상된 줄은 건너뛴다(전체는 내보내기에 그대로 남는다)
+            head = ("설치한 날" if day == 1 else f"설치 {day}일째") if ko else f"Day {day}"
+            out.append(f"{head}\n{q[lang]}\n→ {answer}")
+        return "\n\n".join(out)
+
     def records(self):
         out = []
         try:

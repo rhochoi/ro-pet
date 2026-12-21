@@ -38,13 +38,13 @@ VERSION="${VERSION:-0.0.0}"
 # CFBundleVersion은 숫자와 점만 허용하므로 앞 세 마디만 쓴다
 BUNDLE_VERSION="$(printf '%s' "$VERSION" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo 0.0.0)"
 if [ -n "${APP_VERSION:-}" ]; then
-  printf '%s' "$APP_VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' || die "APP_VERSION은 0.3.0처럼 숫자 세 마디여야 합니다."
+  grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$APP_VERSION" || die "APP_VERSION은 0.3.0처럼 숫자 세 마디여야 합니다."
   BUNDLE_VERSION="$APP_VERSION"
 fi
 # 발급기 주소: 소스(ro/licensenet.py ISSUER)나 빌드 때 RO_LICENSE_ISSUER 중 하나는 있어야 한다.
-# 둘 다 비면 앱의 'Get pro…'가 결제창을 못 연다(0.5.2가 이렇게 나갔다). 의도한 무료 전용 빌드면 ALLOW_NO_ISSUER=1.
+# 둘 다 비면 옷장이 결제창을 못 연다(0.5.2가 이렇게 나갔다). 의도한 무료 전용 빌드면 ALLOW_NO_ISSUER=1.
 if [ -n "${RO_LICENSE_ISSUER:-}" ]; then
-  printf '%s' "$RO_LICENSE_ISSUER" | grep -qE '^https://[^[:space:]"'"'"']+$' || die "RO_LICENSE_ISSUER는 https:// 주소여야 합니다."
+  grep -qE '^https://[^[:space:]"'"'"']+$' <<<"$RO_LICENSE_ISSUER" || die "RO_LICENSE_ISSUER는 https:// 주소여야 합니다."
 elif ! grep -qE '^ISSUER = "https://[^"[:space:]]+"' "$ROOT/ro/licensenet.py" && [ "${ALLOW_NO_ISSUER:-}" != "1" ]; then
   die "발급기 주소가 없습니다. ro/licensenet.py의 ISSUER를 채우거나 RO_LICENSE_ISSUER=https://… 로 빌드하세요."
 fi
@@ -71,12 +71,6 @@ swiftc -O -target arm64-apple-macos13.0 -F "$SPK_CACHE" "$ROOT/ro/pet_mac.swift"
   -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 MINOS="$(vtool -show-build "$APP/Contents/MacOS/ro-pet-host" | awk '/minos/{print $2; exit}')"
 [ "${MINOS%%.*}" -le 13 ] || die "펫 화면의 최소 macOS가 $MINOS 입니다(13 이하여야 함)."
-
-say "Vision OCR 헬퍼 컴파일(Swift)"
-swiftc -O -target arm64-apple-macos13.0 "$ROOT/ro/ocr_mac.swift" -o "$APP/Contents/MacOS/ro-ocr" \
-  -framework Vision -framework PDFKit -framework AppKit
-OCR_MINOS="$(vtool -show-build "$APP/Contents/MacOS/ro-ocr" | awk '/minos/{print $2; exit}')"
-[ "${OCR_MINOS%%.*}" -le 13 ] || die "OCR 헬퍼의 최소 macOS가 $OCR_MINOS 입니다(13 이하여야 함)."
 
 say "독립 Python $PYVER 준비(uv, 첫 실행에만 내려받음)"
 PYCACHE="$BUILD/python-cache"
@@ -110,17 +104,19 @@ rm -rf "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$APP
 say "앱 아이콘 복사"
 cp "$ROOT/assets/icon/ro.icns" "$APP/Contents/Resources/ro.icns"
 
-say "실행 스크립트·Info.plist 작성"
-cat > "$APP/Contents/MacOS/ro" <<'LAUNCH'
+say "실행기·실행 스크립트·Info.plist 작성"
+# 실행 파일은 작은 C 실행기다(ro/launcher_mac.c). 스크립트가 exec로 Python이 되면 앱 프로세스가 python3가 되어
+# macOS 권한이 ro.app 대신 python3 쪽에 붙을 수 있다. 업데이트 뒤 폴더 접근을 다시 묻는다는 사용자 보고(2026-12-12)에 따른 조치.
+command -v clang >/dev/null || die "clang이 없습니다: xcode-select --install"
+clang -O2 -arch arm64 -mmacosx-version-min=13.0 "$ROOT/ro/launcher_mac.c" -o "$APP/Contents/MacOS/ro"
+cat > "$APP/Contents/Resources/ro-launch.sh" <<'LAUNCH'
 #!/bin/bash
-# ro.app 실행기: 번들 Python으로 `ro pet`을 띄운다. Finder 실행은 PATH가 좁아서 흔한 CLI 위치를 더한다.
+# ro.app 실행 스크립트(Contents/MacOS/ro 실행기가 자식으로 띄운다): 번들 Python으로 `ro pet`을 띄운다.
+# Finder 실행은 PATH가 좁아서 흔한 CLI 위치를 더한다.
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 export PATH="$HOME/.local/bin:$HOME/.claude/local:/opt/homebrew/bin:/usr/local/bin:$HOME/.npm-global/bin:$PATH"
 export RO_PET_HOST="$DIR/MacOS/ro-pet-host"
-export RO_OCR_BIN="$DIR/MacOS/ro-ocr"
 export PYTHONPATH="$DIR/Resources/lib"
-export RO_EDITION=mini  # 기본은 꾸미기. 환경 변수로 pro가 켜지지 않게 덮어쓴다
-export RO_EDITION_SOURCE=license  # 유효한 라이선스 키(~/.ro/license)가 있을 때만 ro가 pro로 바꾼다(ro/license.py)
 export PYTHONNOUSERSITE=1
 export PYTHONSAFEPATH=1  # 현재 폴더의 ro/를 불러오지 않는다(터미널에서 저장소 안에서 띄우면 개발 코드가 돌았다)
 export PYTHONDONTWRITEBYTECODE=1  # 서명된 번들 안에 파일을 만들지 않는다
@@ -131,14 +127,14 @@ exec "$DIR/Resources/python/bin/python3" -m ro pet >>"$HOME/.ro/pet.log" 2>&1
 LAUNCH
 if [ -n "${RO_LICENSE_ISSUER:-}" ]; then
   # 빌드 때 지정한 발급기 주소를 실행기에 넣는다(umask 바로 앞)
-  python3 - "$APP/Contents/MacOS/ro" "$RO_LICENSE_ISSUER" <<'PY'
+  python3 - "$APP/Contents/Resources/ro-launch.sh" "$RO_LICENSE_ISSUER" <<'PY'
 import sys
 from pathlib import Path
 p = Path(sys.argv[1])
 p.write_text(p.read_text(encoding="utf-8").replace("umask 077\n", f'export RO_LICENSE_ISSUER="{sys.argv[2]}"\numask 077\n', 1), encoding="utf-8")
 PY
 fi
-chmod +x "$APP/Contents/MacOS/ro"
+chmod +x "$APP/Contents/MacOS/ro" "$APP/Contents/Resources/ro-launch.sh"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -183,7 +179,7 @@ ENT
 fi
 # 안쪽(.so·.dylib·실행 파일)부터 서명하고 마지막에 번들 전체를 서명한다
 while IFS= read -r f; do
-  if file "$f" | grep -q 'Mach-O'; then codesign "${SIGN_ARGS[@]}" "$f" >/dev/null; fi
+  if grep -q 'Mach-O' <<<"$(file "$f")"; then codesign "${SIGN_ARGS[@]}" "$f" >/dev/null; fi
 done < <(find "$APP/Contents" -type f ! -name 'Info.plist' ! -path '*/MacOS/ro' ! -path '*/Frameworks/Sparkle.framework/*')
 # Sparkle은 번들(Updater.app·프레임워크) 단위로, 안쪽부터 서명해야 봉인이 맞는다
 SPK_B="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"

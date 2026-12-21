@@ -166,14 +166,14 @@ class ClipboardRuntimeAndHostTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             home = str(Path(d) / "ro")
             log_dir = str(Path(home) / "log")
-            rt = pet.PetRuntime(home=home, log_dir=log_dir, map_path=str(Path(d) / "map.json"), edition="mini")
+            rt = pet.PetRuntime(home=home, log_dir=log_dir, map_path=str(Path(d) / "map.json"))
             pipe_out = io.StringIO()
             rt.attach_host(pipe_out)
 
             # Even when moment rhythm learning is OFF in mini, clipboard respects its own explicit toggle
             self.assertFalse(moment.listening(home))
             self.assertFalse(rt.on_host_line(json.dumps({"type": "clipboard", "text": "동의 전 복사"})))
-            self.assertEqual(rt.snapshot()["clipboard"]["items"], [])
+            self.assertEqual(rt.snapshot()["clipboard"]["count"], 0)
 
             srv = pet.start_server(rt, "127.0.0.1", 0)
             port = srv.server_address[1]
@@ -211,12 +211,17 @@ class ClipboardRuntimeAndHostTests(unittest.TestCase):
                 })))
                 snap = rt.snapshot()
                 self.assertEqual(snap["clipboard"]["access"], "always_allow")
-                self.assertEqual(len(snap["clipboard"]["items"]), 1)
-                item_id = snap["clipboard"]["items"][0]["id"]
+                self.assertEqual(snap["clipboard"]["count"], 1)
+                self.assertNotIn("items", snap["clipboard"])   # 본문은 상태 응답에 싣지 않는다(AUD-04)
+                self.assertNotIn("견적서", json.dumps(snap, ensure_ascii=False))
+                code, listed = _post_json(f"{base}/api/clipboard", rt.token, {"op": "list"})
+                self.assertEqual(code, 200)
+                item_id = listed["items"][0]["id"]
 
                 code, pinned = _post_json(f"{base}/api/clipboard", rt.token, {"op": "pin", "id": item_id})
                 self.assertEqual(code, 200)
                 self.assertTrue(pinned["items"][0]["pinned"])
+                self.assertNotEqual(rt.snapshot()["clipboard"]["rev"], snap["clipboard"]["rev"])   # 고정하면 rev가 바뀐다
 
                 code, bad_clear = _post_json(f"{base}/api/clipboard", rt.token, {"op": "clear"})
                 self.assertEqual(code, 400)
@@ -401,7 +406,7 @@ print(String(data: data, encoding: .utf8)!)
             log_dir = str(Path(home) / "log")
             # Pre-populate one item while keeping toggle initially OFF so toggling ON reveals it immediately
             clipboard.push("디자인 시스템 토큰 스니펫 999px", home=home, require_enabled=False)
-            rt = pet.PetRuntime(home=home, log_dir=log_dir, map_path=str(Path(d) / "map.json"), edition="mini")
+            rt = pet.PetRuntime(home=home, log_dir=log_dir, map_path=str(Path(d) / "map.json"))
             rt.set_prefs({"lang": "ko"})
             # Reload PET_HTML from edited pet_ui files
             pet.PET_HTML = pet.load_pet_html()

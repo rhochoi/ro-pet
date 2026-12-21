@@ -1,6 +1,6 @@
-# ro Commercial Release & Deployment Checklist
+# ro Release & Deployment Checklist
 
-This checklist covers everything required to ship **ro** (`mini` free + `pro` paid) to real customers.
+This checklist covers everything required to ship **ro** (free desktop pet with optional one-time costume sets) to users.
 
 ## 1. Local Code & Security Gate (Automated)
 
@@ -10,81 +10,63 @@ Run the preflight script:
 ./scripts/release-preflight.sh
 ```
 
-Before going live with real payments, run in strict mode (every check must be `[PASS]`):
+Before going live, run in strict mode (every check must be `[PASS]`):
 
 ```bash
 ./scripts/release-preflight.sh --strict
 ```
 
-## 2. Payment Provider & License Issuer Setup (External Accounts)
+## 2. Payment Provider & Costume Issuer Setup (External Accounts)
 
 ### 2.1 Polar (Merchant of Record)
 1. Create a Polar organization and complete identity/payout verification.
-2. Create two recurring products in Sandbox first, then Production:
-   - **ro pro — Yearly**: `$24 / year` (optional early-supporter discount code for `$19` first year)
-   - **ro pro — Monthly**: `$3 / month`
-3. Create Checkout Links for both products with Success URL:
-   `https://<your-domain>/thanks/?checkout_id={CHECKOUT_ID}`
-4. Create an organization access token (`checkouts:write`) and a Webhook endpoint pointing to:
-   `https://<your-issuer-domain>/polar/webhook` (subscribe to `order.paid`).
+2. Create the one-time costume product in Sandbox first, then Production:
+   - **ro Winter Set**: `$4.99` one-time purchase
+3. Create an organization access token (`checkouts:write`) and a Webhook endpoint pointing to:
+   `https://<your-issuer-domain>/polar/webhook` (subscribe to `order.paid` and `order.refunded`).
 
-### 2.2 Email Delivery (Resend)
-1. Verify your sending domain in Resend (SPF/DKIM DNS records).
-2. Create a sending API key and choose `MAIL_FROM`, e.g. `ro <license@yourdomain.com>`.
-
-### 2.3 Cloudflare Worker (`issuer/`)
-1. Generate or locate your Ed25519 private seed matching `ro/license.py` `PUBLIC_KEYS["ro1"]` (never commit or log the private seed):
-   ```bash
-   python3 scripts/license-tool.py keygen   # only if rotating to a new kid (e.g. ro2)
-   ```
-2. Create the KV namespace for automatic in-app license pickup:
-   ```bash
-   cd issuer
-   npx wrangler kv namespace create LICENSES
-   ```
-3. Fill `issuer/wrangler.toml`:
+### 2.2 Cloudflare Worker (`issuer/`)
+1. Ensure your Ed25519 private seed matches `ro/license.py` `PUBLIC_KEYS["ro1"]` (never commit or log the private seed).
+2. Create/verify the KV namespace (`LICENSES`) and D1 databases (`SURVEY`, `HUB_DB`).
+3. Verify `issuer/wrangler.toml`:
    - `POLAR_API = "https://api.polar.sh"` (use `https://sandbox-api.polar.sh` while testing)
-   - `POLAR_PRODUCT_YEARLY`, `POLAR_PRODUCT_MONTHLY`, `POLAR_PRODUCT_IDS`
-   - `MAIL_FROM`, `SUCCESS_URL`
-   - Uncomment `[[kv_namespaces]]` and paste the KV `id`
+   - `POLAR_PRODUCT_COSTUME_WINTER`, `SUCCESS_URL`, `LICENSE_KID`
+   - `[[kv_namespaces]]` and `[[d1_databases]]` bindings
 4. Store secrets in Cloudflare (never in git):
    ```bash
    npx wrangler secret put POLAR_WEBHOOK_SECRET
    npx wrangler secret put POLAR_ACCESS_TOKEN
    npx wrangler secret put LICENSE_SEED_HEX
-   npx wrangler secret put RESEND_API_KEY
+   npx wrangler secret put HUB_ADMIN_TOKEN
    ```
-5. Deploy Worker and bind custom domain (e.g. `https://license.yourdomain.com`):
+5. Deploy Worker and bind custom domain (`https://license.getropet.com`):
    ```bash
    npx wrangler deploy
    ```
 
 ## 3. Website & Legal Finalization (`site/`)
 
-1. Update `site/site-config.js`:
-   - `checkout.yearly` / `checkout.monthly`: keep **empty**. Checkout starts inside ro (Get pro…) so the purchase carries the install ID and pro turns on by itself; a web purchase would only email a key, and the app has no key field.
+1. Verify `site/site-config.js`:
+   - Checkout starts inside ro's Wardrobe so the purchase carries the per-Mac install ID; keep direct checkout links off the site.
    - `portal`: Polar customer portal URL (`https://...`)
-   - `support`: real support email address
-2. Review and finalize legal copy:
-   - Remove the `<p class="draft">...</p>` notice from `site/terms/index.html` and `site/refund/index.html`.
-   - Confirm seller/entity details and refund terms match Polar's requirements.
-3. Deploy `site/`:
-   - Enable GitHub Pages (`Settings → Pages → Source: GitHub Actions`) for `.github/workflows/pages.yml`, or connect `site/` to Cloudflare Pages with your custom domain.
+   - `metricsEndpoint`: production issuer endpoint (`https://license.getropet.com`)
+2. Confirm seller/entity details and refund terms in `site/terms/index.html`, `site/refund/index.html`, and `site/privacy/index.html`.
+3. Deploy `site/` via GitHub Pages (`.github/workflows/pages.yml`).
 
 ## 4. App Wiring, Signing, Notarization & Sparkle Release
 
-1. Wire the production issuer URL either by setting `ISSUER = "https://license.yourdomain.com"` in `ro/licensenet.py` or by passing `RO_LICENSE_ISSUER` at DMG build time.
+1. Wire the production issuer URL either in `ro/licensenet.py` (`ISSUER`) or via `RO_LICENSE_ISSUER` at DMG build time.
 2. Confirm Apple Developer ID certificate and notarytool keychain profile exist on the build Mac:
    ```bash
    security find-identity -v -p codesigning
    xcrun notarytool store-credentials "ro-notary" --apple-id "<APPLE_ID>" --team-id "<TEAM_ID>" --password "<APP_SPECIFIC_PASSWORD>"
    ```
-3. Build, sign, notarize, and staple the commercial DMG:
+3. Build, sign, notarize, and staple the DMG:
    ```bash
    APP_VERSION=<version> \
      SIGN_IDENTITY="Developer ID Application: youngrok choi (RX7H5VV65U)" \
      NOTARY_PROFILE=ro-notary \
-     RO_LICENSE_ISSUER="https://license.yourdomain.com" \
+     RO_LICENSE_ISSUER="https://license.getropet.com" \
      ./scripts/build-dmg.sh
    ```
 4. Generate the Sparkle `appcast.xml` (do not modify the DMG afterward):
@@ -99,15 +81,13 @@ Before going live with real payments, run in strict mode (every check must be `[
    ```bash
    cp build/ro-pet-<version>.dmg build/ro-pet.dmg
    gh release create v<version> build/ro-pet-<version>.dmg build/ro-pet.dmg build/appcast.xml \
-     --repo rhochoi/ro-pet --title "ro v<version>" \
-     --notes "Apple Silicon (macOS 13+). Free mini desktop pet + ro pro licensing and in-app checkout."
+     --repo rhochoi/ro-pet --title "ro pet v<version>" \
+     --notes "Apple Silicon (macOS 13+). Quiet desktop pet for macOS."
    rm -f build/ro-pet.dmg
    ```
 
 ## 5. End-to-End Smoke Test Before Public Announcement
 
 1. Download `ro-pet-<version>.dmg` on a clean Mac (or separate user account) and open without Gatekeeper errors.
-2. Confirm `mini` mode opens cleanly, pet panel shows **Upgrade to Pro** / **License**.
-3. Run a Polar sandbox purchase from **Upgrade to Pro** → verify browser opens checkout → webhook issues `RO1.` key → email arrives → ro auto-activates Pro and restarts into Pro mode.
-4. Confirm the **License** tab shows status, the restart bar, and **Get my key automatically** only — there is no key paste or remove (keys arrive only through checkout auto-activation).
-5. Test `⌥R` file search (including OCR on a screenshot/PDF without `swiftc` on PATH) and Downloads organize preview + undo.
+2. Confirm the pet wanders smoothly, stops when you type, dances to music, and saves markdown notes locally.
+3. Run a Polar sandbox costume purchase from Wardrobe → verify browser opens checkout → webhook issues `RO1.` costume key → ro unlocks the set automatically on that Mac.

@@ -395,8 +395,6 @@
     { re: /what can i do|how do i (use|play)|interact|play with (you|ro)|\btricks?\b/, x: "find", say: "Poke me to ask a question. Pick me up and put me down somewhere nice. Pet me, if you're gentle. Or just read; I'll keep walking.", chips: ["Can I pet you?", "What are you?"] },
     { re: /costume|santa|scarf|rudolph|\bhat\b|wardrobe|dress|outfit/, x: "find",
       say: "Right-click me on your Mac and choose Wardrobe…. The Winter Set is a Santa hat, a scarf and Rudolph: $4.99, paid once, plus tax where it applies. I'm free either way.", links: [L("Read the terms", "terms/")], chips: ["Can I get a refund?", "Is it free?"] },
-    { re: /\bpro\b|subscri|yearly|monthly/, x: "relief",
-      say: "There's no pro anymore, and nothing to subscribe to. I'm free.", chips: ["What can you do?", "Do you have costumes?"] },
     { re: /price|pricing|cost|how much|\$|\bpay\b|\bbuy|cheap|\bfree\b/, x: "relief",
       say: "I'm free to download and keep. The only thing for sale is a set of costumes, paid once.", chips: ["Do you have costumes?", "Can I get a refund?"] },
     { re: /feature|what can (you|ro)|what does it/, x: "find", go: L("See how I work", "docs/"),

@@ -109,7 +109,7 @@ class CatalogTest(unittest.TestCase):
     def test_swift_menu_and_alert_strings_are_clean_and_match_the_catalog(self):
         block = SWIFT[SWIFT.index("// BQ-STRINGS-BEGIN"):SWIFT.index("// BQ-STRINGS-END")]
         pairs = re.findall(r'"((?:[^"\\]|\\.)*)": "((?:[^"\\]|\\.)*)"', block)
-        self.assertGreaterEqual(len(pairs), 9)
+        self.assertGreaterEqual(len(pairs), 8)   # "Keep them"을 Cancel로 바꿔 한 쌍이 줄었다(2026-12-09)
         for en, ko in pairs:
             self.assertIsNone(qc.FORBIDDEN.search(en), en)
             self.assertIsNone(qc.FORBIDDEN.search(ko), ko)
@@ -514,7 +514,7 @@ class FreeTextAndSendingTest(Base):
         self.assertFalse(self.q.consent(cmd["id"], True))
         self.assertEqual(sender.sent, [])
 
-    def test_a_send_needs_a_yes_for_that_one_answer(self):
+    def test_a_send_needs_a_yes_first(self):
         sender = FakeSender(available=True)
         self.make(sender=sender)
         cmd, t = self.show(1)
@@ -528,6 +528,38 @@ class FreeTextAndSendingTest(Base):
         self.assertEqual(sender.sent, [rec])
         self.assertFalse(self.q.consent(cmd["id"], True))                     # 두 번 보내지 않는다
         self.assertEqual(len(sender.sent), 1)
+
+    def test_the_send_choice_is_asked_once_and_remembered(self):
+        # 한 번 정한 답은 다시 묻지 않는다(사용자 결정 2026-12-12). 앱을 다시 켜도(업데이트 뒤에도) 남는다
+        sender = FakeSender(available=True)
+        self.make(sender=sender)
+        cmd, t = self.show(1)
+        rec, ask = self.ans(cmd, t, cmd["choices"][0]["code"])
+        self.assertTrue(ask)
+        self.assertTrue(self.q.consent(cmd["id"], True))
+        self.make(sender=sender)                                               # 다시 켰다: 상태 파일에서 읽는다
+        c2, t2 = self.show(2, hour=11, note=("reaction",))
+        rec2, ask2 = self.ans(c2, t2, c2["choices"][0]["code"])
+        self.assertFalse(ask2)                                                 # 다시 묻지 않는다
+        self.assertTrue(self.q.auto_send())
+        self.assertTrue(self.q.consent(c2["id"], True))
+        self.assertEqual(sender.sent, [rec, rec2])
+        self.q.reenable()                                                      # 질문을 껐다 켜면 한 번 다시 묻는다
+        self.assertIsNone(self.q.state["send"])
+
+    def test_keep_on_my_mac_is_remembered_and_never_sends(self):
+        sender = FakeSender(available=True)
+        self.make(sender=sender)
+        cmd, t = self.show(1)
+        self.ans(cmd, t, cmd["choices"][0]["code"])
+        self.assertFalse(self.q.consent(cmd["id"], False))
+        self.make(sender=sender)
+        c2, t2 = self.show(2, hour=11, note=("reaction",))
+        _, ask2 = self.ans(c2, t2, c2["choices"][0]["code"])
+        self.assertFalse(ask2)
+        self.assertFalse(self.q.auto_send())
+        self.assertFalse(self.q.consent(c2["id"], True))                       # 거절한 뒤에는 보낼 줄이 남지 않는다
+        self.assertEqual(sender.sent, [])
 
     def test_declining_or_ignoring_the_question_sends_nothing(self):
         sender = FakeSender(available=True)
@@ -574,7 +606,7 @@ class FreeTextAndSendingTest(Base):
         self.ans(cmd, t, cmd["choices"][0]["code"])
         raw = (self.home / bubbleq.STATE).read_text()
         self.assertEqual(set(json.loads(raw)), {"first_seen", "shown", "last_shown", "streak", "q16_done", "muted",
-                                                "completed", "customized_at", "reactions"})
+                                                "completed", "customized_at", "reactions", "send"})
         for leak in ("/Users", "@", "http"):
             self.assertNotIn(leak, raw)
 
@@ -585,7 +617,7 @@ class RuntimeWiringTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         d = self.tmp.name
-        self.rt = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "map.json"), edition="mini")
+        self.rt = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "map.json"))
         self.sent = []
         self.rt.send_host = lambda cmd: self.sent.append(cmd) or True
         self.rt.bq.state["first_seen"] = BASE - 30 * D
@@ -593,17 +625,11 @@ class RuntimeWiringTest(unittest.TestCase):
     def line(self, **ev):
         return self.rt.on_host_line(json.dumps(ev))
 
-    def test_mini_gets_the_engine_and_pro_does_not(self):
-        self.assertIsNotNone(self.rt.bq)
-        with tempfile.TemporaryDirectory() as d:
-            pro = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "m.json"), edition="pro", recover=False)
-            self.assertIsNone(pro.bq)
-            self.assertFalse(pro.on_host_line(json.dumps({"type": "bq_erase"})))
-
-    def test_no_new_http_endpoint_for_mini(self):
-        self.assertFalse([p for p in pet.MINI_API if "survey" in p or "bubble" in p or "bq" in p])
-        src = pet.PET_HTML
-        self.assertNotIn("/api/survey", src)
+    def test_no_http_endpoint(self):
+        routes = re.findall(r'parsed\.path == "(/api/[^"]+)"', Path(pet.__file__).read_text(encoding="utf-8"))
+        self.assertIn("/api/prefs", routes)
+        self.assertFalse([p for p in routes if "survey" in p or "bubble" in p or "bq" in p])
+        self.assertNotIn("/api/survey", pet.PET_HTML)
 
     def test_the_host_round_trip_stores_one_answer_without_any_sensor_consent(self):
         from ro import licensenet
@@ -625,6 +651,24 @@ class RuntimeWiringTest(unittest.TestCase):
         self.assertTrue(recs[0]["context"]["wander_enabled"])
         # 전송 창구가 생겼으니 승인 질문은 나가지만, 사용자가 누르기 전에는 어디에도 연락하지 않는다
         self.assertEqual(len([m for m in self.sent if m.get("cmd") == "bq_consent"]), 1)
+
+    def test_after_a_yes_the_host_is_not_asked_again(self):
+        sender = FakeSender(available=True)
+        self.rt.bq.sender = sender
+        self.rt.bq.state["send"] = True                                       # 전에 '보내기'로 정했다
+        self.rt.bq.on_idle(90, now=BASE - 20)
+        self.rt.bq.on_idle(1, now=BASE - 19)
+        self.rt.bq.on_idle(14, now=BASE)
+        self.rt.bq.clock = lambda: BASE
+        cmd = self.rt.bq.tick(now=BASE, ctx={}, lang="en")
+        self.assertTrue(self.line(type="bq_shown", id=cmd["id"], t=BASE + 1))
+        self.assertTrue(self.line(type="bq_answer", id=cmd["id"], choice=cmd["choices"][0]["code"],
+                                  latency_ms=1800, mode="desktop", wander=False, t=BASE + 3))
+        deadline = time.time() + 2                                            # 보내기는 따로 도는 스레드에서 끝난다
+        while not sender.sent and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertEqual([m for m in self.sent if m.get("cmd") == "bq_consent"], [])
+        self.assertEqual(len(sender.sent), 1)
 
     def test_unknown_or_forged_host_lines_are_dropped(self):
         self.assertFalse(self.line(type="bq_answer", id="nope", choice="x", latency_ms=100))
@@ -667,11 +711,27 @@ class RuntimeWiringTest(unittest.TestCase):
         self.assertIsNotNone(self.rt.bq.state["customized_at"])
         self.assertNotIn("big", json.dumps(self.rt.bq.state))
 
+    def test_saved_answers_read_as_sentences_not_codes(self):
+        rec = {"schema_version": qc.SCHEMA_VERSION, "question_id": "Q03", "choice_code": "motion_static",
+               "choice_order": [c["code"] for c in qc.BY_ID["Q03"]["choices"]], "latency_ms": 1200, "dismissed": False, "free_text": None,
+               "context": {"edition": "mini", "days_since_install": 2, "display_mode": "desktop",
+                           "wander_enabled": True, "customized_ever": False, "time_bucket": "morning"}}
+        self.rt.bq._store(rec)
+        self.rt.bq._store({**rec, "choice_code": None, "dismissed": True})
+        self.assertTrue(self.rt.on_bq_event("bq_list", {"lang": "ko"}))
+        text = self.sent[-1]["text"]
+        self.assertEqual(self.sent[-1]["cmd"], "bq_list")
+        for needle in ("설치 3일째", qc.BY_ID["Q03"]["ko"], "→ 네, 제자리에 가만히 있어 주세요", "→ 답하지 않고 닫았어요"):
+            self.assertIn(needle, text)
+        for code in ("Q03", "motion_static", "1200"):
+            self.assertNotIn(code, text)
+        self.assertIn("Yes, stay put", self.rt.bq.answers_text("en"))
+
     def test_swift_host_contract(self):
-        for needle in ('case "bq_show": showAsk(cmd)', 'case "bq_consent": askConsent()', 'case "bq_state":',
-                       'ProSensor.shared.emit(["type": "bq_erase"])', 'ProSensor.shared.emit(["type": "bq_toggle", "on": on])',
+        for needle in ('case "bq_show": showAsk(cmd)', 'case "bq_consent": askConsent()', 'case "bq_list": showAnswers(', '"type": "bq_list"', 'case "bq_state":',
+                       'HostSensor.shared.emit(["type": "bq_erase"])', 'HostSensor.shared.emit(["type": "bq_toggle", "on": on])',
                        'bqEmit("bq_shown")', 'bqEmit("bq_answer", extra)', 'bqEmit("bq_dismiss"', 'bqPetEvent("drag_start")',
-                       'bqPetEvent("wander_end")', 'bqPetEvent("reaction")', 'bqPetEvent("edge_move")', "if miniEdition {",
+                       'bqPetEvent("wander_end")', 'bqPetEvent("reaction")', 'bqPetEvent("edge_move")',
                        "askDismiss(\"timeout\")", "> 30 {"):
             self.assertIn(needle, SWIFT, needle)
         # 조용하다고 확인되지 않으면 띄우지 않는다

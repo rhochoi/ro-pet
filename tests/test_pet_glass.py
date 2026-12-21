@@ -42,7 +42,7 @@ const getComputedStyle = el => ({transform: el.style?.transform || 'none', opaci
 const DOMMatrixReadOnly = class { constructor() {this.a = this.d = 1; this.b = this.c = 0;} };
 const RoMotion = {busy: () => busy};
 const notifyHost = msg => {messages.push(msg); messageTimes.push(now);};
-const glassIsDark = () => false, ORANGE = '#FF4B1F', colorMode = 'auto';
+const glassIsDark = () => false, colorMode = 'auto';
 let materialMode = 'glass';
 var nativeGlassKind = '';
 SOURCE

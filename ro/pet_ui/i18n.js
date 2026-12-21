@@ -5,7 +5,7 @@ const RO_LANG = "__RO_LANG__";
 const RoI18n = (() => {
   const HAN = /[가-힣]/;
   const KO_EN = {
-    // ro pro 확인 카드·배운 것(RO-AUD-108)
+    // ro가 배운 것(RO-AUD-108)
     "고른 것 적용": "Apply selected", "고정": "Pin", "고정됨": "Pinned", "고정 풀기": "Unpin", "꺼 둠": "Off", "배움": "Learned",
     "보는 중": "Watching", "지우기": "Erase", "모두 지우기": "Erase all", "정말 모두 지우기": "Yes, erase all",
     "격리": "To holding", "이 Mac 사본 내보내기": "Remove the copy on this Mac",
@@ -27,7 +27,7 @@ const RoI18n = (() => {
     "내용이 같은 중복 사본": "Duplicate copy with identical content",
     "확인 카드 · 용량 정리 후보": "Confirm card & space cleanup",
     "용량 정리 후보": "Space cleanup candidates", "이때 같이 본 파일": "Viewed around the same time", "파일 정리 후보": "File tidy candidates",
-    "확인 카드로 정리": "Tidy with confirm card", "ro pro 시작 설정": "ro pro setup", "ro pro 시작하기": "Get started with ro pro", "ro가 배운 것 · 먼저 알림": "What ro learned · Heads-ups",
+    "확인 카드로 정리": "Tidy with confirm card", "ro가 배운 것 · 먼저 알림": "What ro learned · Heads-ups",
     "배운 것 보기": "View learned", "알림 힌트": "Heads-up hint", "지금 정리할 파일이 없어요": "Nothing to tidy right now",
     "동의를 켜기 전에는 배우거나 먼저 알리지 않아요.": "ro won't learn or nudge until you turn it on.",
     "동의를 켜기 전에는 배우거나 먼저 알리지 않아요. 파일 이름·본문은 남기지 않아요.": "ro won't learn or nudge until you turn it on. File names and contents are never kept.",
@@ -59,7 +59,6 @@ const RoI18n = (() => {
     "모르는 항목이 있어요": "Unknown item",
     "되돌릴 배치가 없어요": "Nothing to undo",
     "지금 확인할 힌트가 없어요.": "No hint to review right now.",
-    "ro pro 전용이에요.": "ro pro only.",
     "그 항목을 찾지 못했어요.": "Couldn't find that item.",
     "계획 이후 파일이 바뀜": "Changed since the plan",
     "다른 앱에서 편집 중": "Being edited in another app",
@@ -126,7 +125,7 @@ const RoI18n = (() => {
     "기록된 내역이 없습니다.": "Nothing here yet.", "타임라인에서 전체 보기": "See all in Timeline", "다음: ": "Next: ",
     "이 기록의 분류 바꾸기": "Change this entry's project", "없음": "None",
     // 종류 이름(서버)
-    "메모": "Note", "활동": "Activity", "질문": "Question", "평가": "Rating", "펫": "Pet", "펫 시작": "Pet started", "라이선스를 받아 pro로 다시 시작": "Restarted as pro", "라이선스 변경으로 다시 시작": "Restarted after a plan change", "정리": "Tidy", "정리안": "Tidy plan",
+    "메모": "Note", "활동": "Activity", "질문": "Question", "평가": "Rating", "펫": "Pet", "펫 시작": "Pet started", "라이선스 변경으로 다시 시작": "Restarted after a plan change", "정리": "Tidy", "정리안": "Tidy plan",
     "정리 수정": "Plan edit", "보관함 비움": "Holding emptied", "실행 취소": "Cancelled", "점검": "Check", "요약 전송": "Summary sent",
     "수집": "Collect", "규칙 승인": "Rule approved", "규칙 거절": "Rule rejected", "이름 없음": "Untitled",
     "지도": "Map", "평가 실행": "Eval", "벤치": "Bench", "용량": "Storage", "인수인계": "Handoff", "인수인계 평가": "Handoff rating",
@@ -261,11 +260,6 @@ const RoI18n = (() => {
     "넘길 문서 본문": "Handoff text", "내용 보기": "Show text", "본문을 불러오지 못했어요.": "Couldn't load the text.", "내용 접기": "Hide text",
     "· 비밀값은 가림": "· secrets masked", "이 작업이 아니면 다른 세션:": "Not this work? Other sessions:", "반대로": "Reverse",
     "작업 폴더 모름": "work folder unknown",
-    // 라이선스·결제 (서버 응답 → 영어)
-    "아직 pro가 아니에요.": "Not pro yet.",
-    "pro 정보가 비어 있어요.": "The pro record is empty.",
-    "이 pro는 다른 Mac에서 샀어요. 산 Mac에서만 쓸 수 있어요.": "This pro was bought on another Mac. It works only on that Mac.",
-    "자동 구매가 아직 준비되지 않았어요. 잠시 뒤 다시 시도해 주세요.": "Online checkout isn't ready yet. Please try again shortly.",
     // UX v3 친근한 일상어 → 영어 (EN 모드 대응)
     "일단 적어두거나, 생각나는 단어만 쳐보세요": "Jot a quick note, or type any word you remember",
     "비우기": "Clear",
@@ -345,7 +339,7 @@ const RoI18n = (() => {
     [/^사진 내용: (.+)$/, "Photo content: $1"],
     [/^(.+) \((.+) · (.+) 와 비슷함\)$/, "$1 ($2 · similar to $3)"],
     [/^(.+) 와 비슷함$/, "Similar to $1"],
-    // ro pro 확인 카드·배운 것(RO-AUD-108). 일반 규칙보다 먼저 본다
+    // ro가 배운 것(RO-AUD-108). 일반 규칙보다 먼저 본다
     [/^확실한 것 (\d+)개( \(선택됨\))?$/, (m, n, s) => `Sure ${n}${s ? " (selected)" : ""}`],
     [/^아마도요 (\d+)개 — 직접 골라 주세요$/, "Maybe $1 — pick them yourself"],
     [/^옮김 (\d+)건 · 사본 내보냄 (\d+)건(?: · 건너뜀 (\d+)건(?:: (.+))?)?$/, (m, a, b, k, why) => `Moved ${a} · removed ${b} local copies${k ? ` · skipped ${k}${why ? `: ${why.split(", ").map(T).join(", ")}` : ""}` : ""}`],
@@ -448,10 +442,6 @@ const RoI18n = (() => {
     }],
     // '메모 · 본문' 같은 종류 머리말: 아는 종류일 때만. 뒤는 서버 요약이면 번역되고 사용자가 쓴 말이면 그대로다
     [/^(\S+(?: \S+)?) · (.+)$/, (m, k, r) => T(k) === k ? m : `${T(k)} · ${T(r)}`], [/^최근 (\d+)건만 근거로 보여 줘요\.$/, "Showing only the latest $1 as evidence."],
-    [/^pro 사용 중 · (\d{4}-\d{2}-\d{2})까지$/, "Pro active · until $1"],
-    [/^pro 정보가 깨졌어요\(.+\)\.$/, "The pro record is damaged."],
-    [/^ro를 업데이트해야 pro를 켤 수 있어요\(.+\)\.$/, "Update ro to turn on pro."],
-    [/^pro 기간이 (\d{4}-\d{2}-\d{2})에 끝났어요\. 구독을 갱신하면 저절로 다시 켜져요\.$/, "Pro ended on $1. Renew your subscription and it turns on again by itself."],
     [/^실행 전 확인이 필요해요: (.+)$/, (m, t) => `Needs your OK: ${T(t)}`], [/^오늘 (\d+)건 기록 · 프로젝트 (\d+)개$/, "$1 logged today · $2 projects"],
     [/^기록 중\.\.\. \((.+)\)$/, (m, t) => `Logging… (${T(t)})`], [/^기록하고, 풀어냈습니다\.$/, "Logged and settled."],
     [/^대화 기록을 이 Mac에서 찾지 못했어요\.$/, "No sessions found on this Mac."],
@@ -515,7 +505,7 @@ const RoI18n = (() => {
   }
   const EN_KO = {
     "Home": "홈", "Timeline": "타임라인", "Organize": "정리", "Settings": "설정", "Close panel": "닫기", "Close panel (Esc)": "닫기 (Esc)",
-    "Menu": "메뉴", "Menu (panel color, bring to desktop, send to menu bar)": "메뉴",
+    "Menu": "메뉴",
     "Focus mode": "집중 모드", "Turn on focus mode": "집중 모드 켜기", "Turn off focus mode": "집중 모드 끄기",
     "What ro learned · Heads-ups": "ro가 배운 것 · 먼저 알림",
     "ro won't learn or nudge until you turn it on.": "동의를 켜기 전에는 배우거나 먼저 알리지 않아요.",
@@ -526,9 +516,21 @@ const RoI18n = (() => {
     "While plugged in and idle, reads only changed files ahead of time. Nothing leaves this Mac": "전원에 연결돼 있고 쉬는 동안, 바뀐 파일만 미리 읽어 둬요. Mac 밖으로 나가는 것은 없어요",
     "Closes its eyes and holds notifications": "눈을 감고 알림을 잠시 모아 둬요", "Connect AI tools": "AI 도구 연결",
     "Connect shared rules and safety hooks to installed tools (preview, then approve) and hand off input": "공통 규칙과 안전 훅을 연결해요. 바뀔 내용을 먼저 보여 드려요",
-    "Material": "재질", "Clay": "클레이", "Glass": "글래스", "ro color": "색상", "System": "자동", "Light": "라이트", "Dark": "다크", "Orange": "오렌지",
+    "Material": "재질", "Clay": "클레이", "Glass": "글래스", "ro color": "색상", "System": "자동", "Light": "라이트", "Dark": "다크",
     "Size": "크기", "Small": "작게", "Medium": "보통", "Big": "크게", "Wander": "돌아다니기",
-    "Color": "색", "Walking": "돌아다녀도 될까요?",
+    "Color": "색", "Walking": "걷기", "On": "켜기", "Off": "끄기",
+    "Look": "꾸미기", "Open look": "꾸미기 열기", "Back to notes": "메모로 돌아가기", "Note": "메모", "Write anything": "아무거나 적어 보세요",
+    "The note file is a link. ro can't open it.": "메모 파일이 바로가기(링크)라서 열 수 없어요.", "ro can't read the note file.": "메모 파일을 읽을 수 없어요.",
+    "The note is too long for ro.": "ro가 열기에는 메모가 너무 길어요.", "Not saved yet. Trying again.": "아직 저장하지 못했어요. 다시 해 볼게요.",
+    "Title": "제목", "List": "목록", "To-do": "할 일", "Bold": "굵게",
+    "Wardrobe": "옷장", "Open wardrobe": "옷장 열기", "Back": "뒤로", "Back to look": "꾸미기로 돌아가기", "Costumes": "코스튬", "Wardrobe…": "옷장…", "Pick something to try on.": "입어 보고 싶은 걸 골라 보세요.", "Done": "닫기", "As is": "그대로",
+    "Santa hat": "산타 모자", "Scarf": "목도리", "Rudolph": "루돌프", "Trying it on. Closing puts it back.": "입어 보는 중이에요. 닫으면 원래대로 돌아가요.", "Take off": "벗기",
+    "Keep it": "내 것으로 두기", "ro is wearing it.": "ro가 입고 있어요.", "Keeping costumes isn't open yet.": "코스튬은 아직 살 수 없어요.",
+    "One-time. All three, on this Mac. No account.": "한 번만 결제하면 이 Mac에서 세 가지 모두 써요. 가입은 필요 없어요.", "Finish in your browser. ro picks it up by itself.": "브라우저에서 결제를 마치면 ro가 알아서 받아 와요.",
+    "Could not keep it.": "코스튬을 받지 못했어요.", "Could not start buying.": "결제 화면을 열지 못했어요. 다시 눌러 주세요.", "Buying isn't ready yet. Try again in a bit.": "아직 결제를 준비하고 있어요. 잠시 뒤에 다시 눌러 주세요.", "That costume is not yours yet.": "아직 갖고 있지 않은 코스튬이에요.", "ro color: Light": "ro 색: 라이트", "ro color: Dark": "ro 색: 다크", "Close (Esc)": "닫기 (Esc)",
+    "Can ro notice your pauses?": "ro가 쉬는 틈을 알아채도 될까요?", "Sees": "아는 것", "Front app, pauses": "앞에 있는 앱, 잠깐 쉬는 순간",
+    "What you type": "입력하는 내용", "Then": "그러면", "Up to 4 lines a day": "하루에 많아야 네 번 말을 걸어요",
+    "Mac only · off in menu": "이 Mac에만 남아요 · 메뉴에서 끌 수 있어요", "Allow": "허락하기", "Never": "모르는 것", "Not now": "나중에",
     "Daily check-ins": "하루 안부",
     "A short line from ro a few times a day, at most 4. Ro suggests a break only after about an hour of steady work, and stays quiet in focus mode, full screen, or on a call": "하루 최대 4번, ro가 한 줄로 말을 걸어요. 쉬자는 말은 한 시간쯤 쭉 일한 뒤에만 하고, 집중 모드·전체 화면·통화 중에는 조용히 있어요",
     "Slowly strolls along the bottom of the screen": "화면 위를 천천히 걸어요", "Reactions": "앱 반응",
@@ -536,7 +538,7 @@ const RoI18n = (() => {
     "Expression": "표정", "Motion": "동작", "Idle": "평소", "Recording": "기록", "Focus": "집중", "Attention": "주의", "Discovery": "발견", "Resolved": "해결",
     "Press": "꾹", "Breathe": "숨쉬기", "Look around": "두리번", "Walk": "걷기", "Think": "생각", "Startle": "깜짝", "Drowsy": "꾸벅", "Gaze": "시선",
     "Pet": "쓰다듬기", "Drag": "잡기", "Shake": "흔들기", "Land": "착지", "Success": "성공", "Failure": "실패",
-    "Release to menu bar": "놓으면 메뉴 막대로", "Could not save the setting, so it was reverted. Please try again.": "저장하지 못해 원래대로 돌렸어요. 다시 시도해 주세요.",
+    "Let go: menu bar": "놓으면 메뉴 막대로", "Could not save the setting, so it was reverted. Please try again.": "저장하지 못해 원래대로 돌렸어요. 다시 시도해 주세요.",
     "Could not reach the server": "서버에 연결하지 못했어요", "That setting cannot be saved.": "저장할 수 없는 설정이에요.",
     "Not available in Mini.": "이 에디션에서는 쓸 수 없어요.",
     "Morning": "오전", "Afternoon": "오후", "Evening": "저녁",
@@ -544,35 +546,9 @@ const RoI18n = (() => {
     "Invalid Content-Length.": "잘못된 Content-Length입니다.",
     "on must be true or false.": "on은 true/false여야 합니다.",
     "Unsupported activity action.": "지원하지 않는 활동 기록 명령이에요.",
-    // 인앱 결제·라이선스 화면 (영어 원문 → 한국어)
-    "Free": "무료", "Pro": "Pro", "Upgrade to Pro": "Pro 업그레이드", "Plan": "요금제", "Manage plan": "요금제 관리",
-    "Upgrade": "업그레이드", "Close (Esc)": "닫기 (Esc)", "Close": "닫기", "Upgrade and plan": "업그레이드와 요금제",
-    "Find files by asking, tidy Downloads with undo, and hand off between AI tools — all on this Mac.":
-      "말로 파일 찾기, 되돌릴 수 있는 다운로드 정리, AI 도구 인수인계 — 모두 이 Mac 안에서만 동작해요.",
-    "Pro active on this Mac.": "이 Mac에서 Pro를 사용 중이에요.",
-    "Pro active": "Pro 사용 중", "Free (mini)": "무료 (mini)",
-    "Find files by asking (⌥R) by name, date, and text inside": "이름·기간·본문으로 파일 찾기 (⌥R)",
-    "Tidy Downloads with one-step undo — nothing deleted": "삭제 없이 한 번에 되돌리는 다운로드 정리",
-    "AI tool handoff and safety hooks, 100% on this Mac": "AI 도구 인수인계·안전 훅, 100% 이 Mac 로컬 실행",
-    "Billing plan": "요금제 선택", "Yearly": "연간", "Monthly": "월간", "Save 33%": "33% 절약",
-    "/ year": "/ 년", "/ month": "/ 월", "Early supporters $19 first year": "얼리 서포터 첫해 $19", "Cancel any time": "언제든 해지 가능",
-    "Continue to checkout": "결제 계속하기",
-    "Checkout opened in your browser. Once payment completes, ro activates Pro automatically.":
-      "브라우저에서 결제창을 열었어요. 결제가 끝나면 ro가 자동으로 Pro를 켜요.",
-    "Online checkout opens soon.": "온라인 결제가 곧 열려요.",
-    "Check activation now": "활성화 지금 확인",
-    "Still waiting for payment confirmation.": "결제 확인을 기다리고 있어요.",
-    "Pro is on!": "Pro가 켜졌어요!",
-    "14-day refund · For this Mac only · Secure checkout via Polar":
-      "14일 환불 · 이 Mac에서만 사용 · Polar 안전 결제",
-    "Checking your plan…": "요금제 확인 중…",
-    "Restart ro to apply the change. Your files and records stay as they are.":
-      "바뀐 내용을 적용하려면 ro를 다시 시작하세요. 파일과 기록은 그대로 남아요.",
-    "Restart ro now": "지금 ro 다시 시작",
-    "Turn on and renew automatically": "자동으로 켜고 갱신하기",
-    "Checks your purchase and renewals with a random install ID only": "무작위 설치 ID 하나로 결제와 갱신만 확인해요",
+    "Close (Esc)": "닫기 (Esc)", "Close": "닫기",
     "Cancel": "취소",
-    "Checked offline on this Mac": "이 Mac에서 오프라인으로 검사해요", "close": "닫기",
+    "close": "닫기",
     "Color, size & app reactions": "색상 · 크기 · 앱 반응",
     "AI tools & learning": "AI 도구 연결 · 배운 것",
     "Preview expressions & motion": "표정·동작 미리보기",
@@ -610,6 +586,7 @@ const RoI18n = (() => {
     "Space cleanup candidates": "용량 정리 후보",
   };
   const EN_KO_RULES = [
+    [/^Get all 3 · (\$\d+(?:\.\d\d)?)$/, "3개 모두 갖기 · $1"],   // 옷장 결제 버튼: 가격은 ro/pet.py에서 온다
     [/^Update failed · showing data as of (\S+)\. (.+)$/, (m, at, why) => `새로 고치지 못했어요 · ${at} 기준이에요. ${EN_KO_WHY[why] || why}`],
     [/^(Morning|Afternoon|Evening) · (\d+)$/, (m, b, n) => `${{ Morning: "오전", Afternoon: "오후", Evening: "저녁" }[b]} · ${n}`],
     [/^Remembering (\d[\d,]*) files · secret and key files are never read$/, "파일 $1개를 기억하고 있고, 비밀번호·키 파일은 아예 읽지 않아요"],
@@ -638,7 +615,7 @@ const RoI18n = (() => {
     return out == null || out === core ? s : String(s).replace(core, () => out);
   }
   const ATTRS = ["title", "aria-label", "aria-description", "placeholder"];
-  const RAW = ".rc-q, .fd-name, .fd-where, .preview-snip, .gate-files, .org-files, .stage-name, input, textarea";
+  const RAW = ".rc-q, .fd-name, .fd-where, .preview-snip, .gate-files, .org-files, .stage-name, .note-editor, .note-next, input, textarea";
   function markInlineLang(el, hasKo) {
     if (!el || typeof el.setAttribute !== "function") return;
     const tag = el.tagName;
@@ -656,6 +633,7 @@ const RoI18n = (() => {
   }
   function node(n) {
     if (n.nodeType === 3) {
+      if (n.parentElement && n.parentElement.closest(RAW)) return;   // 메모장 안에서 치는 글자는 번역하지 않는다(예: Done → 닫기)
       const t = text(n.nodeValue);
       if (t !== n.nodeValue) n.nodeValue = t;
       if (RO_LANG === "en") markInlineLang(n.parentElement, HAN.test(t));

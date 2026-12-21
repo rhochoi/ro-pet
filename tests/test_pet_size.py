@@ -95,7 +95,7 @@ class SizeBrowserTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.tmp.cleanup)
         d = cls.tmp.name
-        cls.rt = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "map.json"), edition="mini")
+        cls.rt = pet.PetRuntime(home=d, log_dir=d, map_path=str(Path(d) / "map.json"))
         cls.server = pet.start_server(cls.rt)
         cls.addClassCleanup(cls.server.server_close)
         cls.addClassCleanup(cls.server.shutdown)
@@ -132,6 +132,45 @@ class SizeBrowserTest(unittest.TestCase):
             for action in ("success", "alert", "drag", "shake", "drop", "walk", "failure", "drowsy"):
                 with self.subTest(size=name, action=action):
                     self.assertGreaterEqual(pg.evaluate(MARGIN, [action, 1100]), 0)
+
+    # 머리 위 코스튬까지 잰다. 세 층만 재서 산타 모자가 깨어날 때 창 위로 10px 잘리는 것을 놓쳤다(2026-12-11)
+    COSTUME_MARGIN = """async ([costume, kind, ms]) => {
+      window.setCostume(costume, false);
+      await new Promise(r => setTimeout(r, 700));
+      if (kind === "wake") { window.triggerAction("drowsy", 0); await new Promise(r => setTimeout(r, 1500)); window.triggerAction("alert"); }
+      else if (kind.startsWith("react:")) costumeReact(kind.slice(6));
+      else window.triggerAction(kind);
+      let m = 1e9; const start = performance.now();
+      while (performance.now() - start < ms) {
+        document.querySelectorAll("#petWrap .cos-item, #petWrap .pill").forEach(e => {
+          if (getComputedStyle(e).display === "none") return;
+          const r = e.getBoundingClientRect(); if (!r.width) return;
+          m = Math.min(m, r.left, r.top, innerWidth - r.right, innerHeight - r.bottom);
+        });
+        await new Promise(r => requestAnimationFrame(r));
+      }
+      window.triggerAction(null); window.setCostume("none", false);
+      return m;
+    }"""
+
+    def test_costumes_stay_inside_the_window_when_ro_wakes_or_jumps(self):
+        for name, k in SIZES.items():
+            pg = self.page(compact(k), size=name)
+            for costume in ("hat", "scarf", "rudolph"):
+                for kind in ("wake", "alert", "success", "react:poke", "react:hover"):
+                    with self.subTest(size=name, costume=costume, kind=kind):
+                        self.assertGreaterEqual(pg.evaluate(self.COSTUME_MARGIN, [costume, kind, 1600]), 0)
+
+    def test_captions_fit_inside_the_window_at_every_size(self):
+        for name, k in SIZES.items():
+            pg = self.page(compact(k), size=name)
+            for show in ("window.onHostDockProgress(0.1)", "petCaption.textContent = 'Let go: menu bar'; petWrap.classList.add('drop-ready'); fitCaption()"):
+                with self.subTest(size=name, show=show[:20]):
+                    pg.evaluate(show)
+                    pg.wait_for_timeout(250)
+                    r = pg.evaluate("(() => { const r = petCaption.getBoundingClientRect(); return [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom]; })()")
+                    self.assertGreaterEqual(min(r), 0, r)
+                    pg.evaluate("window.onHostDockProgress(0); petWrap.classList.remove('drop-ready')")
 
     def test_hard_shaking_stays_inside_the_window_at_every_size(self):
         for name, k in SIZES.items():

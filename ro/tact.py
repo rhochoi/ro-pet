@@ -1,7 +1,7 @@
-"""TactGate: ro pro가 먼저 다가가도 되는 순간인지 정한다. 순수 판단만 하고 화면·파일은 건드리지 않는다.
+"""TactGate: ro가 먼저 다가가도 되는 순간인지 정한다. 순수 판단만 하고 화면·파일은 건드리지 않는다.
 
 디자인 원칙 4(2026-11-16 개정)를 코드로 옮긴 것이다.
-- 동의(config pro_nudges=true) 전에는 무엇도 내지 않는다. mini에서는 이 모듈을 쓰지 않는다.
+- 동의(config moment_on=true) 전에는 무엇도 내지 않는다.
 - 비밀 앱(1Password·키체인·시크릿 창)이 앞에 있으면 그 관측은 큐에 넣기 전에 버린다.
 - 2단계(토스트)를 1단계(표정)로 낮추는 순간: 전체 화면·카메라/마이크 사용 중·입력 중(HID 유휴 < 2.5초).
 - '찾기 헤맴'은 사용자가 직접 정리하는 중(대상 폴더에 20초 안 파일 I/O)이거나 Spotlight로 앱을 띄운 것(10초 안
@@ -13,7 +13,7 @@ import time
 from collections import defaultdict, deque
 from pathlib import Path
 
-from . import activity, config, designmetrics, log
+from . import activity, config, designmetrics, log, moment
 
 DROP, QUIET, LEVEL1, LEVEL2 = "drop", "quiet", "level1", "level2"
 TYPING_IDLE = 2.5          # 초. HID 유휴가 이보다 짧으면 입력 중
@@ -82,7 +82,7 @@ class TactGate:
 
     # ---- 판단 ----
     def consented(self):
-        return config.load(self.home).get("pro_nudges") is True
+        return config.load(self.home).get(moment.ON) is True
 
     def _busy(self, now):
         if self.front and self.front.get("fullscreen"):
@@ -122,7 +122,7 @@ class TactGate:
         """(결정, 이유). 결정: drop(없던 일) · quiet(아무것도 안 함) · level1(표정) · level2(토스트)."""
         now = self.clock() if now is None else now
         cfg = config.load(self.home)
-        if cfg.get("pro_nudges") is not True:
+        if cfg.get(moment.ON) is not True:
             return QUIET, "동의 전"
         if trigger in (cfg.get("nudges_off") or []):
             return QUIET, "꺼 둔 유형"

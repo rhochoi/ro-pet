@@ -1,6 +1,7 @@
 """판매 사이트(site/, docs/SITE-PLAN.md P4): 정적 페이지가 서로 잘 이어지고, 외부 요청 없이 뜨고, 결제 링크가 비면 버튼이 꺼져 있다."""
 import functools
 import http.server
+import importlib.util
 import re
 import shutil
 import subprocess
@@ -18,10 +19,9 @@ except ImportError:  # 선택 의존성
     sync_playwright = None
 
 SITE = Path(__file__).resolve().parent.parent / "site"
-PAGES = ["index.html", "pro/index.html", "thanks/index.html", "license/index.html",
+PAGES = ["index.html", "thanks/index.html",
          "privacy/index.html", "terms/index.html", "refund/index.html"]
-MOVED = ["pro/index.html", "license/index.html"]   # pro는 없앴다(2026-12-16). 옛 주소는 홈으로 넘긴다
-# 홈은 다크 전용 한 쪽을 영어(/)와 한국어(/ko/)로 둔다(2026-12-02 개편). 돌아다니는 ro-roam은 홈 밖 쪽에만 붙는다
+# 홈은 영어(/)와 한국어(/ko/) 한 쪽씩이고 메모가 중심이다(2026-12-20 개편). 돌아다니는 ro-roam은 홈·문서 밖 쪽에만 붙는다
 HOME_PAGES = ["index.html", "ko/index.html", "docs/index.html", "ko/docs/index.html"]
 ALL_PAGES = PAGES + HOME_PAGES[1:]
 ROAM_PAGES = [p for p in PAGES if p not in HOME_PAGES]
@@ -76,15 +76,12 @@ class SiteStaticTest(unittest.TestCase):
             self.assertNotIn("rhochoi/ro.bot", (SITE / page).read_text(encoding="utf-8"))
 
     def test_prices_and_promises_match_the_plan(self):
-        for page in MOVED:
-            html = (SITE / page).read_text(encoding="utf-8")
-            self.assertIn('http-equiv="refresh" content="0; url=../"', html, page)
-            self.assertIn("noindex", html, page)
+        self.assertFalse((SITE / "pro").exists())
+        self.assertFalse((SITE / "license").exists())
         for page in ("terms/index.html", "refund/index.html"):
             self.assertIn("14 days", (SITE / page).read_text(encoding="utf-8"))
         for path in SITE.rglob("*.html"):
-            if str(path.relative_to(SITE)) not in MOVED:
-                self.assertNotRegex(path.read_text(encoding="utf-8"), r"ro pro|\b[Pp]ro (is|keeps|payment)|subscription ends", path)
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"ro pro|\b[Pp]ro (is|keeps|payment)|subscription ends", path)
 
     def test_pages_do_not_describe_how_ro_looks(self):
         # 생김새는 그림이 말한다. 글로 설명하지 않는다(감사 2026-12-11 #6)
@@ -95,7 +92,9 @@ class SiteStaticTest(unittest.TestCase):
 
     def test_docs_show_the_way_to_the_wardrobe(self):
         # 홈은 무료 펫만 말하지만, 문서에서는 옷장 가는 길을 앱 메뉴 글자 그대로 알려 준다
-        # 앱 메뉴 글자와의 대조는 앱 원본이 있는 저장소에서 한다(여기 ro/는 옛 사본이다)
+        swift = (SITE.parent / "ro" / "pet_mac.swift").read_text(encoding="utf-8")
+        self.assertIn('L("Wardrobe…")', swift)
+        self.assertIn('"Wardrobe…": "옷장…"', swift)
         self.assertIn("Right-click ro → Wardrobe…", (SITE / "docs" / "index.html").read_text(encoding="utf-8"))
         self.assertIn("ro 우클릭 → 옷장…", (SITE / "ko" / "docs" / "index.html").read_text(encoding="utf-8"))
 
@@ -112,7 +111,7 @@ class SiteStaticTest(unittest.TestCase):
 
     def test_legal_pages_describe_the_costume_set(self):
         # 코스튬은 1회 결제·만료 없음·산 Mac 하나·환불해도 회수 없음(2026-12-11). 가격은 앱(ro/pet.py)과 같아야 한다
-        price = "$4.99"   # 앱 COSTUME_PRICE와의 대조는 앱 원본이 있는 저장소에서 한다
+        price = re.search(r'COSTUME_PRICE = "([^"]+)"', (SITE.parent / "ro/pet.py").read_text(encoding="utf-8")).group(1)
         terms = (SITE / "terms/index.html").read_text(encoding="utf-8")
         refund = (SITE / "refund/index.html").read_text(encoding="utf-8")
         privacy = (SITE / "privacy/index.html").read_text(encoding="utf-8")
@@ -271,6 +270,85 @@ class SiteTruthTest(unittest.TestCase):
         self.assertNotIn("text-transform: uppercase", css)
 
 
+def _plain(path):
+    text = re.sub(r"<(script|style)[^>]*>.*?</\1>|<!--.*?-->", " ", (SITE / path).read_text(encoding="utf-8"), flags=re.S)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)).replace("&amp;", "&").replace("&rsquo;", "\u2019")
+
+
+class SiteMatchesAppTest(unittest.TestCase):
+    """앱에 기능이 생기면 사이트 문서에도 적혀야 한다(2026-12-19 감사: 기능 PR이 사이트를 건드리지 않아 문서가 낡았다).
+
+    새 메뉴 항목이 생기면 이 시험이 깨진다. 문서(site/docs, site/ko/docs)에 적거나,
+    적지 않을 이유를 EXEMPT에 남긴다."""
+
+    # 문서에 적지 않는 메뉴 항목과 이유
+    EXEMPT = {
+        "Preview expressions & motion": "개발용: 배포 앱(ro.app)에는 없다",
+        "Ask me things sometimes": "ro's questions 하위 항목: 부모 항목을 적었다",
+        "Quit ro": "문서에는 Quit으로 적는다",
+    }
+    ALIAS = {"Quit ro": "Quit"}  # 문서가 줄여 쓰는 이름
+
+    @classmethod
+    def setUpClass(cls):
+        cls.swift = (SITE.parent / "ro" / "pet_mac.swift").read_text(encoding="utf-8")
+        cls.en = _plain("docs/index.html")
+        cls.ko = _plain("ko/docs/index.html")
+
+    def menu_titles(self):
+        titles = set()
+        for m in re.finditer(r"NSMenuItem\(title: L\(([^)]*)\)", self.swift):
+            titles.update(re.findall(r'"([^"]+)"', m.group(1)))
+        return titles
+
+    def korean(self, title):
+        m = re.search(r'"%s": "([^"]+)"' % re.escape(title), self.swift)
+        return m.group(1) if m else None
+
+    def test_every_menu_item_is_named_in_the_english_docs(self):
+        titles = self.menu_titles()
+        self.assertGreaterEqual(len(titles), 10, "메뉴 항목을 못 찾았다. 추출 정규식을 확인")
+        missing = [t for t in sorted(titles) if t not in self.EXEMPT and t.rstrip("…") not in self.en]
+        self.assertEqual(missing, [], "앱 메뉴에 있는데 site/docs에 안 적힌 항목. 문서에 적거나 EXEMPT에 이유를 남긴다")
+
+    def test_every_menu_item_is_named_in_the_korean_docs(self):
+        missing = []
+        for t in sorted(self.menu_titles()):
+            ko = self.korean(t)
+            if t in self.EXEMPT or ko is None:
+                continue  # 번역 사전에 없는 항목은 영어 시험이 잡는다
+            if ko.rstrip("…") not in self.ko:
+                missing.append((t, ko))
+        self.assertEqual(missing, [], "앱 메뉴 번역이 site/ko/docs에 안 적힌 항목")
+
+    def test_docs_describe_the_features_the_window_has(self):
+        html = (SITE.parent / "ro" / "pet_ui" / "pet.html").read_text(encoding="utf-8")
+        look = [w for w in ("Light", "Dark", "Clay", "Glass", "Small", "Medium", "Big", "Walking") if w in html]
+        self.assertEqual(len(look), 8, "상태창 Look 항목이 바뀌었다. 문서의 Look 설명도 바꾼다")
+        for word in look:
+            self.assertIn(word, self.en, f"site/docs에 Look 항목 {word} 없음")
+        for word in ("note", "music", "Reduce Motion", "Wardrobe", "menu bar"):
+            self.assertIn(word.lower(), self.en.lower(), f"site/docs에 {word} 설명 없음")
+        for word in ("메모", "음악", "동작 줄이기", "옷장", "메뉴 막대", "라이트", "다크", "클레이", "글래스"):
+            self.assertIn(word, self.ko, f"site/ko/docs에 {word} 설명 없음")
+
+    def test_home_note_is_the_apps_own_editor(self):
+        # 홈의 편집기는 흉내가 아니라 앱 코드다. 깨지면 `python3 scripts/build-site-note.py`를 다시 돌린다
+        spec = importlib.util.spec_from_file_location("build_site_note", SITE.parent / "scripts/build-site-note.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual((SITE / "assets/note.js").read_text(encoding="utf-8"), mod.build())
+
+    def test_home_facts_match_the_app_and_refund_page(self):
+        price = re.search(r'COSTUME_PRICE = "([^"]+)"', (SITE.parent / "ro/pet.py").read_text(encoding="utf-8")).group(1)
+        for page, days in (("index.html", "14 days"), ("ko/index.html", "14일")):
+            text = _plain(page)
+            for fact in (price, days, "~/.ro/notes.md", "Apple", "macOS 13"):
+                self.assertIn(fact, text, page)
+        self.assertIn("I won’t bother you.", (SITE / "assets/memo.js").read_text(encoding="utf-8"))   # 슬로건은 바꾸지 않는다
+        self.assertIn("귀찮게 안 할게.", (SITE / "assets/memo.js").read_text(encoding="utf-8"))
+
+
 class SiteInteractiveTest(unittest.TestCase):
     """살아 있는 인터랙티브 웹 펫(site/index.html) 검증."""
 
@@ -280,6 +358,8 @@ class SiteInteractiveTest(unittest.TestCase):
             for call in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "document.cookie", "http://", "https://"):
                 self.assertNotIn(call, js, rel)
         self.assertIn("TYPING_MS = 2500", (SITE / "assets/ro-home.js").read_text(encoding="utf-8"))   # 앱과 같은 기준(IdleTracker.typingBelow = 2.5)
+        self.assertIn("typingBelow = 2.5", (SITE.parent / "ro/pet_mac.swift").read_text(encoding="utf-8"))
+        self.assertIn("> 75000", (SITE.parent / "ro/pet_ui/pet.js").read_text(encoding="utf-8"))   # 홈·문서의 '75초'
         # 앱 편집기는 닫힐 때 /api/notes로 보낸다. 홈에서는 그 fetch를 이 브라우저의 저장소로 바꿔 끼운다
         self.assertIn("function makeRoNote(bubble, apiPost, TOKEN, fetch) {", (SITE / "assets/note.js").read_text(encoding="utf-8"))
         css = (SITE / "assets/memo.css").read_text(encoding="utf-8")
