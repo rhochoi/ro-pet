@@ -2,8 +2,10 @@
 import functools
 import http.server
 import importlib.util
+import json
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -46,6 +48,10 @@ def refs(page):
     return p.refs
 
 
+def png_size(path):
+    return struct.unpack(">II", path.read_bytes()[16:24])
+
+
 class SiteStaticTest(unittest.TestCase):
     def test_pages_exist_with_title_and_viewport(self):
         for page in ALL_PAGES:
@@ -69,6 +75,8 @@ class SiteStaticTest(unittest.TestCase):
     def test_no_external_resources_and_only_known_links(self):
         for page in ALL_PAGES:
             for tag, _attr, value in refs(page):
+                if tag == "link" and value.startswith("https://getropet.com/"):   # canonical·hreflang: 검색 엔진용 주소라 브라우저가 부르지 않는다
+                    continue
                 if tag in ("script", "link", "img"):  # 방문자 IP가 다른 곳으로 가지 않는다(폰트·분석 없음)
                     self.assertFalse(value.startswith(("http:", "https:", "//")), f"{page}: {value}")
                 elif value.startswith(("http:", "https:")):
@@ -177,8 +185,41 @@ class SiteDesignTest(unittest.TestCase):
         self.assertIn(".ro-mark .ro-b { fill: var(--ink); }", css)       # 다크 모드면 토큰이 뒤집혀 크림 ro
         for page in ALL_PAGES:
             self.assertIn('class="ro-mark', (SITE / page).read_text(encoding="utf-8"), page)
-        fav = (SITE / "assets/icon.svg").read_text(encoding="utf-8")
-        self.assertEqual(fav, (SITE.parent / "assets/icon/ro.svg").read_text(encoding="utf-8"))  # 파비콘은 앱 아이콘 그대로
+
+    def test_icon_fills_the_circle_google_cuts(self):
+        """검색 결과는 아이콘을 원으로 자른다. 앱 아이콘처럼 둘레가 비어 있으면 그 자리가 하얗게 보였다(2026-12-23)."""
+        for page in ALL_PAGES:
+            links = [v for tag, _a, v in refs(page) if tag == "link"]
+            for name in ("favicon.ico", "assets/icon.svg", "assets/icon-192.png", "assets/icon-180.png"):   # Google 문서의 지원 형식에 SVG가 없다
+                self.assertTrue(any(v.endswith(name) for v in links), f"{page}: {name}")
+        svg = (SITE / "assets/icon.svg").read_text(encoding="utf-8")
+        self.assertRegex(svg, r'<rect width="1024" height="1024" rx="\d+" fill="url\(#bg\)"/>')     # 바탕이 끝까지 찬다
+        app = (SITE.parent / "assets/icon/ro.svg").read_text(encoding="utf-8")
+        self.assertEqual(svg.split("<!-- head")[1], app.split("<!-- head")[1])       # 얼굴은 앱 아이콘과 같다
+        self.assertEqual([png_size(SITE / f"assets/icon-{n}.png") for n in (192, 180)], [(192, 192), (180, 180)])
+        ico = (SITE / "favicon.ico").read_bytes()
+        self.assertEqual({ico[6 + 16 * i] for i in range(struct.unpack("<H", ico[4:6])[0])}, {16, 32, 48})
+
+    def test_shared_links_show_a_sharp_picture_and_point_home(self):
+        origin = "https://getropet.com/"
+        for page, lang in (("index.html", "en"), ("ko/index.html", "ko"), ("docs/index.html", "en"), ("ko/docs/index.html", "ko")):
+            html = (SITE / page).read_text(encoding="utf-8")
+            meta = dict(re.findall(r'<meta (?:property|name)="([\w:]+)" content="([^"]*)"', html))
+            url = origin + page.removesuffix("index.html")
+            self.assertEqual(meta["og:url"], url)
+            self.assertIn(f'<link rel="canonical" href="{url}">', html)
+            self.assertEqual((meta["og:title"], meta["og:description"]), (re.search("<title>(.*?)</title>", html)[1], meta["description"]))
+            self.assertEqual((meta["og:site_name"], meta["twitter:card"]), ("ro", "summary_large_image"))
+            picture = SITE / meta["og:image"].removeprefix(origin)
+            self.assertEqual(picture.name, f"share-{lang}.png")
+            self.assertEqual(png_size(picture), (int(meta["og:image:width"]), int(meta["og:image:height"])))
+            self.assertEqual(png_size(picture), (2400, 1260))
+            self.assertLess(picture.stat().st_size, 600_000)
+            base = page.removesuffix("index.html").removeprefix("ko/")
+            self.assertEqual(re.findall(r'<link rel="alternate" hreflang="([\w-]+)" href="([^"]+)"', html),
+                             [("en", origin + base), ("ko", origin + "ko/" + base), ("x-default", origin + base)])
+        site = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', (SITE / "index.html").read_text(encoding="utf-8"))[1])
+        self.assertEqual((site["@type"], site["name"], site["url"]), ("WebSite", "ro", origin))
 
 class SiteAxeRegressionTest(unittest.TestCase):
     """2026-12-09 axe-core 4.10.2 감사에서 나온 위반이 돌아오지 않게 고정한다."""
