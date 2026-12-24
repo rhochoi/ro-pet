@@ -102,7 +102,7 @@ function go(p) {
   const sub = p !== "notes"; $("#back").hidden = $("#title").hidden = !sub; $("#look").hidden = $("#ward").hidden = sub; $("#notesBrand").style.display = sub ? "none" : "";
   if (sub) $("#title").textContent = TITLES[p][+KO];
 }
-$("#look").onclick = () => go("look"); $("#ward").onclick = () => go("ward"); $("#back").onclick = () => go("notes");
+$("#look").onclick = () => go("look"); $("#ward").onclick = () => { go("ward"); count("home_wardrobe_open"); }; $("#back").onclick = () => go("notes");
 let size = 1, walks = true;
 $$("[data-set] button").forEach((b) => b.onclick = () => {
   for (const x of b.parentNode.children) x.setAttribute("aria-pressed", x === b);
@@ -204,8 +204,8 @@ pin.onclick = () => { const b = firstOpen(); if (!b || pinT) return; b.querySele
 async function copy(text) { return navigator.clipboard.writeText(text).then(() => 1, () => 0); }
 const flash = (el, en, ko) => { const was = el.dataset.was ||= el.textContent; el.textContent = KO ? ko : en; setTimeout(() => el.textContent = was, 2600); };
 $("#copy").onclick = async (e) => { const ok = await copy(RoNote.serialize()); ok ? flash(e.target, "Copied. Now paste it into ro.", "복사했어요. ro에 붙여 넣어 주세요.") : flash(e.target, "That didn’t copy. Select the note and press ⌘C.", "복사하지 못했어요. 메모를 선택하고 ⌘C를 눌러 주세요."); };
-/* ro is a Mac app: on a phone the button copies the address instead */
-if (matchMedia("(pointer:coarse) and (max-width:820px)").matches) $$("[data-dl]").forEach((a) => { const short = a.closest(".bar"); a.textContent = KO ? short ? "링크 복사" : "Mac에서 받을 링크 복사" : short ? "Copy link" : "Copy link for your Mac"; a.onclick = async (e) => { e.preventDefault(); if (await copy(location.origin + location.pathname)) flash(a, "Copied", "복사했어요"); else flash(a, "getropet.com", "getropet.com"); }; });
+/* ro is a Mac app: on a phone the button is the address to open on a Mac, not a download, so it isn't counted as one */
+if (matchMedia("(pointer:coarse) and (max-width:820px)").matches) $$("[data-dl]").forEach((a) => { const short = a.closest(".bar"); a.textContent = KO ? short ? "링크 복사" : "Mac에서 받을 링크 복사" : short ? "Copy link" : "Copy link for your Mac"; a.removeAttribute("data-dl"); a.href = location.origin + location.pathname + "?from=phone"; a.onclick = async (e) => { e.preventDefault(); if (await copy(a.href)) { count("link_copy"); flash(a, "Copied", "복사했어요"); } else flash(a, "getropet.com", "getropet.com"); }; });
 
 /* ================= four keys ================= */
 const line = $("#line"), wd = $("#wd"), sym = $("#sym"), MODE = { "#": "h", "-": "li", "[]": "todo", "**": "b" };
@@ -282,7 +282,8 @@ function jump(s, t, h) { if (!s) return; const r = s.getBoundingClientRect(); co
 const cheer = () => { if (!docked && !grab && !carry && mode !== "hop" && spot && !calm) { jump(spot, u, 70 + 40 * k); hop.d = .6; touched = performance.now() + 900; } };
 const launch = (f) => { if (spot && mode !== "hop" && !calm && !grab && spot.closest("#keys")) { squash = 5; jump(spot, clamp(u + (Math.random() - .5) * .5, .1, .9), 190 * f); hop.d = .82; hop.spin = Math.random() < .35 ? 1 : 0; } };
 function send(on) { docked = on ? "page" : false; if (on) { mode = "stand"; } else { spot = null; jump(pick(), .5); } }
-ed.addEventListener("input", () => { if (!ghost) typed = performance.now() + 2500; freshen(); pins(); });
+const count = (name) => window.RO_FUNNEL && window.RO_FUNNEL.track(name);   // 한 방문에 한 번, 이름만. 쓴 글은 어디에도 가지 않는다
+ed.addEventListener("input", (e) => { if (!ghost) typed = performance.now() + 2500; if (e.isTrusted && !ghost) count("home_memo_typed"); freshen(); pins(); });
 addEventListener("pointermove", (e) => { mouse = e.pointerType === "mouse"; ptr = [e.clientX, e.clientY]; idle = performance.now(); }, { passive: true });
 document.documentElement.addEventListener("pointerleave", () => mouse = false);
 addEventListener("keydown", () => idle = performance.now()); addEventListener("scroll", () => idle = performance.now(), { passive: true }); addEventListener("resize", measure);
