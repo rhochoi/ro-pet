@@ -204,8 +204,8 @@ pin.onclick = () => { const b = firstOpen(); if (!b || pinT) return; b.querySele
 async function copy(text) { return navigator.clipboard.writeText(text).then(() => 1, () => 0); }
 const flash = (el, en, ko) => { const was = el.dataset.was ||= el.textContent; el.textContent = KO ? ko : en; setTimeout(() => el.textContent = was, 2600); };
 $("#copy").onclick = async (e) => { const ok = await copy(RoNote.serialize()); ok ? flash(e.target, "Copied. Now paste it into ro.", "복사했어요. ro에 붙여 넣어 주세요.") : flash(e.target, "That didn’t copy. Select the note and press ⌘C.", "복사하지 못했어요. 메모를 선택하고 ⌘C를 눌러 주세요."); };
-/* ro is a Mac app: on a phone the button copies the address instead */
-if (matchMedia("(pointer:coarse) and (max-width:820px)").matches) $$("[data-dl]").forEach((a) => { const short = a.closest(".bar"); a.textContent = KO ? short ? "링크 복사" : "Mac에서 받을 링크 복사" : short ? "Copy link" : "Copy link for your Mac"; a.onclick = async (e) => { e.preventDefault(); if (await copy(location.origin + location.pathname)) flash(a, "Copied", "복사했어요"); else flash(a, "getropet.com", "getropet.com"); }; });
+/* ro is a Mac app: on a phone the button is the address to open on a Mac, not a download, so it isn't counted as one */
+if (matchMedia("(pointer:coarse) and (max-width:820px)").matches) $$("[data-dl]").forEach((a) => { const short = a.closest(".bar"); a.textContent = KO ? short ? "링크 복사" : "Mac에서 받을 링크 복사" : short ? "Copy link" : "Copy link for your Mac"; a.removeAttribute("data-dl"); a.href = location.origin + location.pathname + "?from=phone"; a.onclick = async (e) => { e.preventDefault(); if (await copy(a.href)) { count("link_copy"); flash(a, "Copied", "복사했어요"); } else flash(a, "getropet.com", "getropet.com"); }; });
 
 /* ================= four keys ================= */
 const line = $("#line"), wd = $("#wd"), sym = $("#sym"), MODE = { "#": "h", "-": "li", "[]": "todo", "**": "b" };

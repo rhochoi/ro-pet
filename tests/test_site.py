@@ -630,12 +630,16 @@ class SiteBrowserTest(unittest.TestCase):
         x = still.evaluate("RO.state().x")
         still.wait_for_timeout(2500)
         self.assertAlmostEqual(still.evaluate("RO.state().x"), x, delta=1)               # 동작 줄이기: 제자리
-        phone = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        phone = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, permissions=["clipboard-read", "clipboard-write"])
         self.addCleanup(phone.close)
         tap = phone.new_page()
         tap.goto(self.base + "ko/")
         tap.wait_for_function("window.RO")
         self.assertEqual(tap.inner_text("#dl"), "Mac에서 받을 링크 복사")                    # 폰: 받기 대신 Mac에서 열 주소 복사
+        tap.tap("#dl")
+        tap.wait_for_function("RO_FUNNEL.events().some((e) => e.event === 'link_copy')")
+        self.assertEqual(tap.evaluate("navigator.clipboard.readText()"), self.base + "ko/?from=phone")
+        self.assertFalse([e for e in tap.evaluate("RO_FUNNEL.events().map((e) => e.event)") if e.startswith("dmg_click")])   # 복사는 받기로 세지 않는다
         for path in ("docs/", "ko/docs/"):
             doc_page, doc_reqs = self.open(path, 1280)
             doc_page.wait_for_function("window.RO_HOME && RO_HOME.state().perch", timeout=5000)
