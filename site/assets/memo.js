@@ -102,7 +102,7 @@ function go(p) {
   const sub = p !== "notes"; $("#back").hidden = $("#title").hidden = !sub; $("#look").hidden = $("#ward").hidden = sub; $("#notesBrand").style.display = sub ? "none" : "";
   if (sub) $("#title").textContent = TITLES[p][+KO];
 }
-$("#look").onclick = () => go("look"); $("#ward").onclick = () => go("ward"); $("#back").onclick = () => go("notes");
+$("#look").onclick = () => go("look"); $("#ward").onclick = () => { go("ward"); count("home_wardrobe_open"); }; $("#back").onclick = () => go("notes");
 let size = 1, walks = true;
 $$("[data-set] button").forEach((b) => b.onclick = () => {
   for (const x of b.parentNode.children) x.setAttribute("aria-pressed", x === b);
@@ -282,7 +282,8 @@ function jump(s, t, h) { if (!s) return; const r = s.getBoundingClientRect(); co
 const cheer = () => { if (!docked && !grab && !carry && mode !== "hop" && spot && !calm) { jump(spot, u, 70 + 40 * k); hop.d = .6; touched = performance.now() + 900; } };
 const launch = (f) => { if (spot && mode !== "hop" && !calm && !grab && spot.closest("#keys")) { squash = 5; jump(spot, clamp(u + (Math.random() - .5) * .5, .1, .9), 190 * f); hop.d = .82; hop.spin = Math.random() < .35 ? 1 : 0; } };
 function send(on) { docked = on ? "page" : false; if (on) { mode = "stand"; } else { spot = null; jump(pick(), .5); } }
-ed.addEventListener("input", () => { if (!ghost) typed = performance.now() + 2500; freshen(); pins(); });
+const count = (name) => window.RO_FUNNEL && window.RO_FUNNEL.track(name);   // 한 방문에 한 번, 이름만. 쓴 글은 어디에도 가지 않는다
+ed.addEventListener("input", (e) => { if (!ghost) typed = performance.now() + 2500; if (e.isTrusted && !ghost) count("home_memo_typed"); freshen(); pins(); });
 addEventListener("pointermove", (e) => { mouse = e.pointerType === "mouse"; ptr = [e.clientX, e.clientY]; idle = performance.now(); }, { passive: true });
 document.documentElement.addEventListener("pointerleave", () => mouse = false);
 addEventListener("keydown", () => idle = performance.now()); addEventListener("scroll", () => idle = performance.now(), { passive: true }); addEventListener("resize", measure);
