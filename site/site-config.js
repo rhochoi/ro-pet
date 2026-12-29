@@ -1,5 +1,5 @@
 // Values that come from outside accounts. Empty value = the link stays hidden instead of broken.
-// 결제는 앱의 옷장에서만 시작한다(설치 토큰이 있어야 산 Mac에 코스튬이 온다). 사이트에는 결제 링크를 두지 않는다
+// 구매 버튼은 license.getropet.com/buy?plan=ro를 연다(issuer/worker.js). Polar 결제 주소를 사이트에 직접 적지 않는다
 (function () {
   const host = typeof location === "object" ? location.hostname : "";
   const proto = typeof location === "object" ? location.protocol : "";

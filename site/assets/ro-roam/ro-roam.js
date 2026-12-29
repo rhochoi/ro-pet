@@ -391,28 +391,28 @@
   const GITHUB = "https://github.com/rhochoi/ro-pet/releases";
   const L = (label, href) => ({ label, href });
   const INTENTS = [
-    { re: /can i (pet|pat|stroke|hug|cuddle)|\b(pet|pat|stroke|cuddle|hug|scratch) (you|ro|me)\b/, act: "pet", x: "relief", say: "Yes. Gently. Move your cursor back and forth over me, or hold a finger on me.", chips: ["What are you?", "Is it free?"] },
+    { re: /can i (pet|pat|stroke|hug|cuddle)|\b(pet|pat|stroke|cuddle|hug|scratch) (you|ro|me)\b/, act: "pet", x: "relief", say: "Yes. Gently. Move your cursor back and forth over me, or hold a finger on me.", chips: ["What are you?", "How much are you?"] },
     { re: /what can i do|how do i (use|play)|interact|play with (you|ro)|\btricks?\b/, x: "find", say: "Poke me to ask a question. Pick me up and put me down somewhere nice. Pet me, if you're gentle. Or just read; I'll keep walking.", chips: ["Can I pet you?", "What are you?"] },
     { re: /costume|santa|scarf|rudolph|\bhat\b|wardrobe|dress|outfit/, x: "find",
-      say: "Right-click me on your Mac and choose Wardrobe…. The Winter Set is a Santa hat, a scarf and Rudolph: $4.99, paid once, plus tax where it applies. I'm free either way.", links: [L("Read the terms", "terms/")], chips: ["Can I get a refund?", "Is it free?"] },
+      say: "Right-click me on your Mac and choose Wardrobe…. The Santa hat, the scarf and Rudolph all come with me.", chips: ["Can I get a refund?", "How much are you?"] },
     { re: /price|pricing|cost|how much|\$|\bpay\b|\bbuy|cheap|\bfree\b/, x: "relief",
-      say: "I'm free to download and keep. The only thing for sale is a set of costumes, paid once.", chips: ["Do you have costumes?", "Can I get a refund?"] },
+      say: "$9.99, paid once, plus tax where it applies. The costumes come with me. If you already have me, you don't need to pay.", links: [L("Read the terms", "terms/")], chips: ["Do you have costumes?", "Can I get a refund?"] },
     { re: /feature|what can (you|ro)|what does it/, x: "find", go: L("See how I work", "docs/"),
-      say: "I wander your desktop, stop when you type, and look up when you open an app. If you allow it, I say a few short lines a day.", chips: ["Is it free?", "Is my data safe?"] },
+      say: "I wander your desktop, stop when you type, and look up when you open an app. If you allow it, I say a few short lines a day.", chips: ["How much are you?", "Is my data safe?"] },
     { re: /download|install|get (it|ro)|where.*(get|grab)|try (it|ro)|app store/, x: "find", at: { home: ".hero-actions .btn" }, go: L("Go to the download", ""),
-      say: "That button is for you. I won't press it. It's a Mac app: Apple Silicon, macOS 13 or later, notarized by Apple, and it updates itself.", chips: ["Does it run on Intel?", "Is my data safe?"] },
+      say: "You buy me on the front page, and the download is on the page right after. I'm a Mac app: Apple Silicon, macOS 13 or later, notarized by Apple, and I update myself.", chips: ["Does it run on Intel?", "Is my data safe?"] },
     { re: /intel|windows|linux|iphone|android|requirement|macos|apple silicon|\bm[1-4]\b|which mac/, x: "sulk", at: { home: ".hero-actions + p" }, go: L("Back to the front page", ""),
       say: "Apple Silicon Macs with macOS 13 or later. No Intel, no Windows. I'm sorry.", chips: ["Where do I download?"] },
     { re: /offline|wi-?fi|without internet/, x: "relief", links: [L("Read the privacy page", "privacy/")],
-      say: "Yes. I live on your Mac. I go online to check for updates, to pick up a costume you bought, and to send an answer if you said I may.", chips: ["Is my data safe?"] },
+      say: "Yes. I live on your Mac. I go online to check for updates, and to send your answers and daily counts if you said I may.", chips: ["Is my data safe?"] },
     { re: /privacy|private|safe|secure|data|track|cookie|analytic|spy|upload|cloud|internet|network|local|secret/, x: "relief", links: [L("Read the privacy page", "privacy/")],
       say: "Your files stay on your Mac. I never see what you type or what is on your screen. This site sets no cookies, runs no analytics and talks to no other site. The only thing I remember is where I was standing, and only until you close this tab.", chips: ["Does it work offline?", "What can you do?"] },
     { re: /refund|cancel|money back|unsubscribe|trial|guarantee/, x: "relief", links: [L("Refund policy", "refund/")],
-      say: "Yes, within 14 days of paying. The costumes stay with me even after a refund.", chips: ["Do you have costumes?"] },
+      say: "Yes, a full refund within 14 days of paying.", chips: ["How much are you?"] },
     { re: /how many (macs|devices|computers)|multiple macs|devices|share/, x: "relief", links: [L("Read the terms", "terms/")],
-      say: "I'm free on every Mac. Costumes stay on the Mac you bought them on.", chips: ["Do you have costumes?"] },
+      say: "One purchase is for one person, on one Mac at a time. If you change Macs, download me again on the new one.", chips: ["Do you have costumes?"] },
     { re: /support|contact|help|email|bug|broken|didn'?t (turn on|show up|arrive)|not working|order|invoice/, x: "uneasy",
-      say: "If a costume didn't arrive after you paid, keep me open and online for a minute, then press the button in Wardrobe again. Still nothing? Write to support@getropet.com.", chips: ["Can I get a refund?"] },
+      say: "If you paid and can't find the download, it's in Polar's customer portal. Still nothing? Write to support@getropet.com.", links: [L("Open the customer portal", "https://polar.sh/robot/portal")], chips: ["Can I get a refund?"] },
     { re: /who (made|built|created)|team|company|author|github|open source|release notes?|changelog/, x: "calm", links: [L("Release notes", GITHUB)],
       say: "Release notes live on GitHub.", chips: ["What are you?"] },
     { re: /\brest\b|sleep|shh+|shush|quiet|stay (here|put|still)|go away|leave me|calm down|settle|enough|freeze|be still|stop/, act: "rest", x: "sulk",
@@ -420,15 +420,15 @@
     { re: /\b(wake|walk|wander|roam|move|come out|run around|explore|unrest|play outside)\b/, act: "wake", x: "find", say: "Back on my feet." },
     { re: /\bhome\b|go back|where do you live|house|your place/, act: "home", x: "relief", say: PAGE === "home" ? "Home is the big card at the top. It's nice there. I like to go out." : "Home is on the front page. I'll walk there if you click.", go: PAGE === "home" ? null : L("Walk me home", "") },
     { re: /dance|jump|hop|play|trick|flip|spin|wave|show me something|do something/, act: "hop", x: "find", say: "Once. I'm not a toy." },
-    { re: /thank|thx|\bty\b|cheers|great|nice|cool|love|cute|awesome|good (boy|girl|ro)|best/, x: "relief", say: "Anytime. Quietly.", chips: ["What are you?", "Is it free?"] },
-    { re: /^(hi|hello|hey|yo|hiya|howdy|sup)\b|good (morning|evening|afternoon)/, x: "relief", say: "Hi. I won't bother you. I'm just taking a walk. Ask me something if you like.", chips: ["What are you?", "Is it free?", "Is my data safe?"] },
+    { re: /thank|thx|\bty\b|cheers|great|nice|cool|love|cute|awesome|good (boy|girl|ro)|best/, x: "relief", say: "Anytime. Quietly.", chips: ["What are you?", "How much are you?"] },
+    { re: /^(hi|hello|hey|yo|hiya|howdy|sup)\b|good (morning|evening|afternoon)/, x: "relief", say: "Hi. I won't bother you. I'm just taking a walk. Ask me something if you like.", chips: ["What are you?", "How much are you?", "Is my data safe?"] },
     { re: /\b(bye|goodbye|see ya|see you|later|cya)\b/, act: "close", x: "relief", say: "Bye. I'll be around." },
     { re: /what (are|is) (you|ro|this)|who (are|is) (you|ro)|about (you|ro)|^ro\??$|tell me about|what do you do|what does ro do/, x: "relief", at: { home: "@home" }, go: L("Meet me on the front page", ""),
-      say: "I'm ro. I live on your Mac, wander your desktop, notice what you're doing, and keep quiet. Right now I'm doing the same thing on this page.", chips: ["Is it free?", "What can you do?"] },
+      say: "I'm ro. I live on your Mac, wander your desktop, notice what you're doing, and keep quiet. Right now I'm doing the same thing on this page.", chips: ["How much are you?", "What can you do?"] },
     { re: /[ㄱ-힝]/, x: "relief", say: "안녕하세요. 이 사이트에서는 영어로만 말해요. 앱 안에서는 한국어로도 이야기할 수 있어요.", chips: ["What are you?"] },
   ];
-  const FALLBACK = { x: "sulk", say: "I only know what's written on this site, and I'd rather not guess. Try asking about the price, privacy, or the download.", chips: ["Is it free?", "Is my data safe?", "Where do I download?"] };
-  const FIRST = { say: "Ask me about this site. I only know what's written here.", chips: ["What are you?", "Is it free?", "Is my data safe?", "Can I pet you?"] };
+  const FALLBACK = { x: "sulk", say: "I only know what's written on this site, and I'd rather not guess. Try asking about the price, privacy, or the download.", chips: ["How much are you?", "Is my data safe?", "Where do I download?"] };
+  const FIRST = { say: "Ask me about this site. I only know what's written here.", chips: ["What are you?", "How much are you?", "Is my data safe?", "Can I pet you?"] };
 
   let typing = 0;
   function say(res) {

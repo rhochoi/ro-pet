@@ -20,8 +20,8 @@ sys.path.insert(0, str(ROOT))
 from tests._pet_browser import launch_chromium  # noqa: E402
 
 SITE = ROOT / "site"
-SHARE = {"en": ("I won’t bother you.", "The Mac notepad with a tiny pet. Free."),
-         "ko": ("귀찮게 안 할게.", "작은 펫이 사는 Mac 메모장, 무료예요.")}
+SHARE = {"en": ("I won’t bother you.", "The Mac notepad with a tiny pet."),
+         "ko": ("귀찮게 안 할게.", "작은 펫이 사는 Mac 메모장이에요.")}
 
 
 def icon(radius):
