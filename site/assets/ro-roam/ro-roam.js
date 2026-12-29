@@ -410,7 +410,7 @@
     { re: /refund|cancel|money back|unsubscribe|trial|guarantee/, x: "relief", links: [L("Refund policy", "refund/")],
       say: "Yes, a full refund within 14 days of paying.", chips: ["How much are you?"] },
     { re: /how many (macs|devices|computers)|multiple macs|devices|share/, x: "relief", links: [L("Read the terms", "terms/")],
-      say: "One purchase is for one person, on one Mac at a time. If you change Macs, download me again on the new one.", chips: ["Do you have costumes?"] },
+      say: "As many of your own Macs as you like. One purchase is for one person.", chips: ["Do you have costumes?"] },
     { re: /support|contact|help|email|bug|broken|didn'?t (turn on|show up|arrive)|not working|order|invoice/, x: "uneasy",
       say: "If you paid and can't find the download, it's in Polar's customer portal. Still nothing? Write to support@getropet.com.", links: [L("Open the customer portal", "https://polar.sh/robot/portal")], chips: ["Can I get a refund?"] },
     { re: /who (made|built|created)|team|company|author|github|open source|release notes?|changelog/, x: "calm", links: [L("Release notes", GITHUB)],
