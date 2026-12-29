@@ -77,13 +77,11 @@ Before going live, run in strict mode (every check must be `[PASS]`):
    ```bash
    spctl --assess --type open --context context:primary-signature -v build/ro-pet-<version>.dmg
    ```
-6. Publish the GitHub Release (include a fixed-name `ro-pet.dmg` copy so direct download links always serve the latest notarized DMG):
+6. Publish the GitHub Release. The versioned DMG has to stay public because Sparkle updates download it. Do not add a fixed-name `ro-pet.dmg`: ro is sold on the website now, and the file buyers get is the one attached to the Polar product, so replace that one too:
    ```bash
-   cp build/ro-pet-<version>.dmg build/ro-pet.dmg
-   gh release create v<version> build/ro-pet-<version>.dmg build/ro-pet.dmg build/appcast.xml \
+   gh release create v<version> build/ro-pet-<version>.dmg build/appcast.xml \
      --repo rhochoi/ro-pet --title "ro pet v<version>" \
      --notes "Apple Silicon (macOS 13+). Quiet desktop pet for macOS."
-   rm -f build/ro-pet.dmg
    ```
 
 ## 5. End-to-End Smoke Test Before Public Announcement

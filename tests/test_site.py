@@ -120,12 +120,13 @@ class SiteStaticTest(unittest.TestCase):
         self.assertEqual(found, {"support@getropet.com"})
 
     def test_legal_pages_describe_what_is_sold(self):
-        # ro 한 번 결제·코스튬 포함·만료 없음·한 사람이 Mac 한 대씩·이미 받은 사람은 그대로(2026-12-29)
+        # ro 한 번 결제·코스튬 포함·만료 없음·본인 Mac이면 몇 대든·이미 받은 사람은 그대로(2026-12-29)
         terms, refund, privacy = (_plain(f"{p}/index.html") for p in ("terms", "refund", "privacy"))
-        for text in (PRICE, "paid once", "doesn't expire", "Santa hat", "Scarf", "Rudolph", "on one Mac at a time",
+        for text in (PRICE, "paid once", "doesn't expire", "Santa hat", "Scarf", "Rudolph", "as many of your own Macs as you like",
                      "tax may be added at checkout",     # 가격은 세금 별도: 사는 곳에 따라 결제 화면에서 더해진다(2026-12-12)
                      "you don't need to buy it"):
             self.assertIn(text, terms)
+        self.assertNotIn("one Mac at a time", terms + (SITE / "assets/ro-roam/ro-roam.js").read_text(encoding="utf-8"))
         self.assertIn("you keep ro and the costumes", refund)          # 겨울 세트를 산 사람에게 한 약속은 그대로다
         self.assertIn("every 15 seconds for up to 2 hours", privacy)   # 0.11.2까지의 앱은 아직 이렇게 한다
         self.assertIn("Newer versions open every costume without asking anyone", privacy)
