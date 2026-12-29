@@ -190,24 +190,16 @@ class CostumeShopWindowTest(unittest.TestCase):
 
 
 class ThanksPageTest(unittest.TestCase):
-    """결제 뒤 돌아오는 사이트 감사 페이지(SUCCESS_URL)가 지금 파는 것과 앱이 실제로 하는 일을 말한다."""
+    """감사 페이지는 산 뒤에 할 일만 말한다: 파일이 있는 곳, 옮기기, 옷장."""
 
-    def test_thanks_page_matches_the_costume_flow_in_the_app(self):
+    def test_thanks_page_tells_where_the_download_is(self):
         page = (ROOT / "site" / "thanks" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("Thank&nbsp;you.<br>ro&nbsp;is picking it&nbsp;up.", page)
-        for gone in ("pro is turning on", "Get pro…", "Upgrade to Pro", 'href="../pro/"'):
-            self.assertNotIn(gone, page)                      # pro는 없앴다
-        self.assertIn("for two hours after you start checkout", page)
-        self.assertEqual(licensenet.PENDING_SECONDS, 2 * 3600)
+        self.assertIn("Thank&nbsp;you.<br>ro&nbsp;is yours.", page)
+        self.assertIn("customer portal", page)
         self.assertIn("choose Wardrobe…", page)
-        swift = (ROOT / "ro" / "pet_mac.swift").read_text(encoding="utf-8")
-        self.assertIn('L("Wardrobe…")', swift)                # 페이지가 가리키는 메뉴가 앱에 있다
-        self.assertIn("looks for your purchase before it opens checkout", page)
-        src = (ROOT / "ro" / "pet.py").read_text(encoding="utf-8")
-        buy = src[src.index("def costume_buy"):src.index("def costume_tick")]
-        self.assertLess(buy.index("licensenet.costume_sync"), buy.index("licensenet.costume_buy_url"))   # 문구대로 먼저 찾아본다
-        toml = (ROOT / "issuer" / "wrangler.toml").read_text(encoding="utf-8")
-        self.assertIn('SUCCESS_URL = "https://getropet.com/thanks/', toml)
+        self.assertIn('L("Wardrobe…")', (ROOT / "ro" / "pet_mac.swift").read_text(encoding="utf-8"))   # 페이지가 가리키는 메뉴가 앱에 있다
+        for gone in ("pro is turning on", "picking it", "two hours"):
+            self.assertNotIn(gone, page)
 
 
 if __name__ == "__main__":

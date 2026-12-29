@@ -4,7 +4,9 @@ A quiet, local-first desktop pet for macOS made of three layers and two eyes.
 
 - **Desktop pet**: **Clay** and **Glass** materials (native macOS refraction), 4 body colors, 3 sizes, 6 expressions, 14 motions, screen-bottom wandering, typing/caret awareness, music dance, and menu bar mode.
 - **Markdown notes & clipboard**: Quick local scratchpad right inside ro's popover and opt-in clipboard history — stored only on your Mac (`~/.ro`).
-- **Wardrobe (optional one-time costume set)**: ro itself is completely free. Optional costume sets (such as the Winter Set: Santa hat, scarf, and Rudolph) are available as a one-time purchase inside Wardrobe.
+- **Wardrobe**: Santa hat, scarf, and Rudolph, all included.
+
+ro is $9.99, paid once, at [getropet.com](https://getropet.com). If you downloaded ro while it was free, you don't need to buy it: it updates itself, and every costume opens.
 
 ## Privacy & Network Scope
 
@@ -12,12 +14,12 @@ All notes, clipboard items, preferences, and logs stay strictly on your Mac (`~/
 
 - **App updates**: The packaged macOS app checks GitHub Releases once a day via Sparkle (`appcast.xml`). Nothing about you is sent.
 - **Costume pickup & opt-in survey (`ro/licensenet.py`)**: The **only** file in `ro/` allowed to make outbound requests (verified automatically by `ro/harden.py`).
-  - When you purchase a costume set from Wardrobe, it sends **only** a random per-Mac install ID to receive the offline-signed costume key for that Mac — never files, paths, names, or email.
+  - In versions up to 0.11.2, which sold costumes in Wardrobe, buying the set sends **only** a random per-Mac install ID to receive the offline-signed costume key for that Mac — never files, paths, names, or email.
   - Bubble survey answers are sent only when you explicitly click send on an individual answer, using a strict whitelist with no install ID or personal data.
 
 ## Install (macOS App — Recommended)
 
-1. Download the latest `ro-pet.dmg` from the [Releases](https://github.com/rhochoi/ro-pet/releases/latest) page and open it.
+1. Buy ro at [getropet.com](https://getropet.com). The download is on the page after checkout. Open the file.
 2. Drag **ro** onto **Applications**, then open it from Applications. It runs in the menu bar (no Dock icon).
 
 Apple Silicon (M1 or later) and macOS 13+ required. The packaged app bundles a standalone Python runtime, the precompiled Swift pet host, and Sparkle auto-updates — no Python or Xcode needed.

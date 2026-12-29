@@ -267,7 +267,7 @@ $("#secret").addEventListener("input", () => { typed = secretT = performance.now
 const folder = $("#folder"), overFolder = (px, py) => { const r = folder.getBoundingClientRect(); return px > r.left - 30 && px < r.right + 30 && py > r.top - 40 && py < r.bottom + 40; };
 function swallow() {
   ink(...mid(folder), 18, 150, 22); folder.animate([{ scale: ".8 1.2" }, { scale: "1.2 .8", offset: .3 }, { scale: "1" }], { duration: calm ? 0 : 700, easing: "ease-out" }); gone = performance.now() + 1500; spot = null;
-  $("#dragtip").textContent = KO ? "설치도 이렇게만 하면 돼요. 곧 파일을 받기 시작해요." : "That’s all there is to installing it. Your download should start any second."; $("#dl").click();
+  $("#dragtip").textContent = KO ? "설치도 이렇게만 하면 돼요. 이제 결제창이 열려요." : "That’s all there is to installing it. Checkout opens next."; $("#dl").click();
 }
 
 /* ================= ro ================= */

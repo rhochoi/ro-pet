@@ -28,7 +28,9 @@ HOME_PAGES = ["index.html", "ko/index.html", "docs/index.html", "ko/docs/index.h
 ALL_PAGES = PAGES + HOME_PAGES[1:]
 ROAM_PAGES = [p for p in PAGES if p not in HOME_PAGES]
 # 사이트 밖으로 거는 링크는 여기만(비공개 ro.bot 저장소 링크는 방문자에게 404, 기획서 '위험')
-EXTERNAL_OK = ("https://github.com/rhochoi/ro-pet/", "https://polar.sh/")
+BUY = "https://license.getropet.com/buy?plan=ro"
+PRICE = "$9.99"   # Polar 상품 "ro for Mac"의 가격과 같아야 한다(2026-12-29)
+EXTERNAL_OK = ("https://github.com/rhochoi/ro-pet/", "https://polar.sh/", BUY)
 
 
 class _Refs(HTMLParser):
@@ -99,7 +101,7 @@ class SiteStaticTest(unittest.TestCase):
             self.assertIsNone(words.search(text), path)
 
     def test_docs_show_the_way_to_the_wardrobe(self):
-        # 홈은 무료 펫만 말하지만, 문서에서는 옷장 가는 길을 앱 메뉴 글자 그대로 알려 준다
+        # 문서에서는 옷장 가는 길을 앱 메뉴 글자 그대로 알려 준다
         swift = (SITE.parent / "ro" / "pet_mac.swift").read_text(encoding="utf-8")
         self.assertIn('L("Wardrobe…")', swift)
         self.assertIn('"Wardrobe…": "옷장…"', swift)
@@ -117,33 +119,38 @@ class SiteStaticTest(unittest.TestCase):
             found |= set(re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", html))
         self.assertEqual(found, {"support@getropet.com"})
 
-    def test_legal_pages_describe_the_costume_set(self):
-        # 코스튬은 1회 결제·만료 없음·산 Mac 하나·환불해도 회수 없음(2026-12-11). 가격은 앱(ro/pet.py)과 같아야 한다
-        price = re.search(r'COSTUME_PRICE = "([^"]+)"', (SITE.parent / "ro/pet.py").read_text(encoding="utf-8")).group(1)
-        terms = (SITE / "terms/index.html").read_text(encoding="utf-8")
-        refund = (SITE / "refund/index.html").read_text(encoding="utf-8")
-        privacy = (SITE / "privacy/index.html").read_text(encoding="utf-8")
-        for text in (price, "paid once", "doesn't expire", "Santa hat", "Scarf", "Rudolph",
-                     "tax may be added at checkout"):   # 가격은 세금 별도: 사는 곳에 따라 결제 화면에서 더해진다(2026-12-12)
+    def test_legal_pages_describe_what_is_sold(self):
+        # ro 한 번 결제·코스튬 포함·만료 없음·한 사람이 Mac 한 대씩·이미 받은 사람은 그대로(2026-12-29)
+        terms, refund, privacy = (_plain(f"{p}/index.html") for p in ("terms", "refund", "privacy"))
+        for text in (PRICE, "paid once", "doesn't expire", "Santa hat", "Scarf", "Rudolph", "on one Mac at a time",
+                     "tax may be added at checkout",     # 가격은 세금 별도: 사는 곳에 따라 결제 화면에서 더해진다(2026-12-12)
+                     "you don't need to buy it"):
             self.assertIn(text, terms)
-        self.assertIn("costumes stay with ro", refund)
-        self.assertIn("every 15 seconds for up to 2 hours", privacy)
-        for page, html in (("terms", terms), ("refund", refund), ("privacy", privacy)):
-            self.assertNotRegex(html, r"Pro purchases are paused|href=\"\.\./pro/\"", page)   # pro는 숨겼다
+        self.assertIn("you keep ro and the costumes", refund)          # 겨울 세트를 산 사람에게 한 약속은 그대로다
+        self.assertIn("every 15 seconds for up to 2 hours", privacy)   # 0.11.2까지의 앱은 아직 이렇게 한다
+        self.assertIn("Newer versions open every costume without asking anyone", privacy)
 
-    def test_one_mac_is_said_everywhere_before_paying(self):
-        for page in PAGES:
+    def test_nothing_still_says_ro_is_free(self):
+        for path in (*SITE.rglob("*.html"), SITE / "assets/ro-roam/ro-roam.js", SITE / "assets/memo.js"):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotRegex(text, r"(?i)\$4\.99|무료|get ro, free|download free|ro is free|i'm free|it's free|\bfree ·|a free notepad", path)
+        share = (SITE.parent / "scripts/build-site-share.py").read_text(encoding="utf-8")
+        self.assertNotRegex(share, r"Free\.|무료")
+
+    def test_every_buy_button_is_paid_and_counted(self):
+        """구매 버튼은 모두 우리 서버의 한 주소를 연다. 무료 파일 주소는 사이트 어디에도 없다."""
+        for page in ("index.html", "ko/index.html", "docs/index.html", "ko/docs/index.html"):
             html = (SITE / page).read_text(encoding="utf-8")
-            self.assertNotRegex(html, r"all the Macs|All the Macs|Macs you personally", page)
-        roam = (SITE / "assets/ro-roam/ro-roam.js").read_text(encoding="utf-8")
-        self.assertNotIn("All the Macs", roam)
-        self.assertIn("can't be moved to another Mac", (SITE / "terms/index.html").read_text(encoding="utf-8"))
-
-    def test_site_has_no_checkout(self):
-        # 사이트 결제는 설치 토큰이 없어 산 Mac에 줄 수 없다 → 앱의 옷장에서만 산다
+            links = re.findall(r"<a [^>]*>", html)
+            buy = [a for a in links if BUY in a]
+            self.assertGreaterEqual(len(buy), 2, page)
+            self.assertTrue(all('rel="nofollow"' in a for a in buy), page)
+            body = re.sub(r"<noscript>.*?</noscript>", "", html, flags=re.S)
+            self.assertTrue(all("data-dl" in a for a in re.findall(r"<a [^>]*>", body) if BUY in a), page)   # 허브가 세는 표시
+            self.assertIn(PRICE, _plain(page), page)
         for path in (*SITE.rglob("*.html"), *SITE.rglob("*.js")):
             text = path.read_text(encoding="utf-8")
-            self.assertNotIn("data-checkout", text, path)
+            self.assertNotIn("releases/latest/download", text, path)
             self.assertNotIn("buy.polar.sh", text, path)
 
     def test_legal_pages_are_finalized(self):
@@ -382,10 +389,9 @@ class SiteMatchesAppTest(unittest.TestCase):
         self.assertEqual(digest, "71bf0b28ff88cb710ccf4e83ebeb1fcde0daaf14ff47bdae5ec0c14644e75753")
 
     def test_home_facts_match_the_app_and_refund_page(self):
-        price = re.search(r'COSTUME_PRICE = "([^"]+)"', (SITE.parent / "ro/pet.py").read_text(encoding="utf-8")).group(1)
         for page, days in (("index.html", "14 days"), ("ko/index.html", "14일")):
             text = _plain(page)
-            for fact in (price, days, "~/.ro/notes.md", "Apple", "macOS 13"):
+            for fact in (PRICE, days, "~/.ro/notes.md", "Apple", "macOS 13"):
                 self.assertIn(fact, text, page)
         self.assertIn("I won’t bother you.", (SITE / "assets/memo.js").read_text(encoding="utf-8"))   # 슬로건은 바꾸지 않는다
         self.assertIn("귀찮게 안 할게.", (SITE / "assets/memo.js").read_text(encoding="utf-8"))
@@ -410,10 +416,9 @@ class SiteInteractiveTest(unittest.TestCase):
             self.assertNotIn(bad, css)
         for page in ("index.html", "ko/index.html"):
             html = (SITE / page).read_text(encoding="utf-8")
-            self.assertIn("ro-pet.dmg", html, page)
+            self.assertIn(BUY, html, page)
             self.assertIn('href="docs/"', html, page)
-            for gone in ("pro/", "Polar"):              # 결제 버튼은 없다. 코스튬은 앱의 옷장에서 산다
-                self.assertNotIn(f'href="{gone}', html, page)
+            self.assertNotIn('href="pro/', html, page)
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("swift"), "macOS swift/WKWebView 필요")
     def test_webkit_zero_horizontal_scroll_and_live_dom_interactions(self):
