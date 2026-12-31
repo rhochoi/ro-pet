@@ -190,14 +190,14 @@ class CostumeShopWindowTest(unittest.TestCase):
 
 
 class ThanksPageTest(unittest.TestCase):
-    """감사 페이지는 산 뒤에 할 일만 말한다: 파일이 있는 곳, 옮기기, 옷장."""
+    """감사 페이지는 산 뒤에 할 일만 말한다: 파일이 있는 곳, 옮기기, 산 것 알려 주기."""
 
     def test_thanks_page_tells_where_the_download_is(self):
         page = (ROOT / "site" / "thanks" / "index.html").read_text(encoding="utf-8")
         self.assertIn("Thank&nbsp;you.<br>ro&nbsp;is yours.", page)
         self.assertIn("customer portal", page)
-        self.assertIn("choose Wardrobe…", page)
-        self.assertIn('L("Wardrobe…")', (ROOT / "ro" / "pet_mac.swift").read_text(encoding="utf-8"))   # 페이지가 가리키는 메뉴가 앱에 있다
+        for name in ("Take ro home…", "I already bought ro"):   # 앱 0.12.0의 버튼 글자. 앱과 맞는지는 앱을 만드는 저장소의 시험이 본다
+            self.assertIn(name, page)
         for gone in ("pro is turning on", "picking it", "two hours"):
             self.assertNotIn(gone, page)
 
