@@ -34,15 +34,15 @@
 <header class="top"><div class="wrap">
   <a class="brand" href="../"><svg class="ro-mark" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="57" y="11.08" width="12.67" height="25.33" rx="6.33"/><rect class="ro-e" x="82.33" y="14.25" width="11.08" height="20.58" rx="5.54"/></svg><span>ro</span></a>
   <nav aria-label="Main"><a href="../ko/docs/" lang="ko" hreflang="ko">한국어</a></nav>
-  <a class="btn sm" data-dl rel="nofollow" href="https://license.getropet.com/buy?plan=ro">Get ro · $9.99</a>
+  <a class="btn sm" data-dl href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Try ro free</a>
 </div></header>
 
 <main class="wrap doc">
   <p class="kicker" style="margin-bottom:96px">How it works</p>
   <h1 data-perch="top" data-scale="1.4">ro is a desktop pet for your Mac.</h1>
-  <p>It lives on your desktop (or in your menu bar), walks around while you work, reacts to a few things you do, and says a short line a few times a day. It's $9.99, paid once with every costume included. It runs on Apple Silicon Macs with macOS 13 or later, and is notarized by Apple.</p>
+  <p>It lives on your desktop (or in your menu bar), walks around while you work, reacts to a few things you do, and says a short line a few times a day. It's free for 20 days, then $9.99, paid once with every costume included. It runs on Apple Silicon Macs with macOS 13 or later, and is notarized by Apple.</p>
   <nav class="toc" aria-label="On this page">
-    <a href="#does">What it does</a><a href="#faces">Faces</a><a href="#says">What it says</a><a href="#menubar">Menu bar</a><a href="#controls">Controls</a><a href="#privacy">Privacy</a><a href="#install">Install</a>
+    <a href="#does">What it does</a><a href="#faces">Faces</a><a href="#says">What it says</a><a href="#menubar">Menu bar</a><a href="#controls">Controls</a><a href="#home">Taking ro home</a><a href="#privacy">Privacy</a><a href="#install">Install</a>
   </nav>
 
   <h2 id="does" data-perch="does">What it does, and when</h2>
@@ -55,7 +55,8 @@
       <tr><td>click, pet, pick up, shake, or drop it</td><td>reacts to each one.</td></tr>
       <tr><td>open an app, or bring Mail or a chat app forward</td><td>looks up. Only the app's name is used, nothing inside it.</td></tr>
       <tr><td>leave it untouched for 75 seconds</td><td>nods off, and wakes when you click it.</td></tr>
-      <tr><td>play music in Music or Spotify</td><td>dances: its head and body sway in a smooth half-second loop, and it settles when the music stops. ro only learns that music is playing, never which song.</td></tr>
+      <tr><td>play a song in Apple Music, Spotify, YouTube Music, or Melon</td><td>dances now and then: about half a minute of swaying, then a few minutes of rest. It sometimes says a word as it rests, and petting it gets you one more dance. It settles when the music stops. In the Music and Spotify apps it starts right away; in the others, after about 5 seconds, so a chime doesn’t set it off. It stays still for calls and videos. ro doesn’t look at your browser tabs, so other pages that play only sound can set it off too. ro only learns that something is playing, never which song.</td></tr>
+      <tr><td>see ro for the first time on January 1</td><td>wishes you a happy new year, once. It counts three, two, one with its layers, jumps, spells the year above its head, and bows. It picks a moment when your cursor comes near or you pause typing, and waits if you’re in the middle of a password. All it keeps is the year it last greeted you, on this Mac.</td></tr>
       <tr><td>keep your Mac busy</td><td>walks faster in the menu bar. If the CPU stays above 85% for a minute, it shows the busiest app's name once, with Open Activity Monitor and Not today. Once per app per day.</td></tr>
     </tbody>
   </table></div>
@@ -70,7 +71,7 @@
   </div>
 
   <h2 id="says" data-perch="says">What it says</h2>
-  <p>A short line at a few moments of the day: in the morning (5:00 to 11:30), at lunch (11:30 to 14:00), and once in the evening (from 18:00). Only if you allow it, never more than four a day, and never while you type. For example:</p>
+  <p>A short line at a few moments of the day: in the morning (5:00 to 11:30), at lunch (11:30 to 14:00), and once in the evening (from 18:00). Only if you allow it, never more than four a day, and never while you type. From day 8, ro also asks you to <a href="#home">take it home</a>. For example:</p>
   <ul>
     <li>“Sleep well? I'm all charged up. No rush this morning.”</li>
     <li>“Had lunch? I'll just be here browsing the menu.”</li>
@@ -78,15 +79,35 @@
   </ul>
 
   <h2 id="menubar" data-perch="menubar">Menu bar mode</h2>
-  <p>Drag ro to the top edge of your screen, or choose Send to menu bar. It walks in the menu bar instead, faster when your Mac works harder. It stays quiet while it's there. To bring it back, choose Bring to desktop.</p>
+  <p>Drag ro slowly to the top edge of your screen, or choose Send to menu bar. It walks in the menu bar instead, faster when your Mac works harder. It stays quiet while it's there. To bring it back, choose Bring to desktop.</p>
 
   <h2 id="controls" data-perch="controls">Controls</h2>
   <ul>
     <li><b>Click ro</b> to open its window. It opens on a note, ready to type. Start a line with <code>#</code> for a title, <code>-</code> for a list, or <code>[]</code> for a to-do, then press space. Click a web address to open it in your browser. Your note is saved only on this Mac, in <code>~/.ro/notes.md</code>.</li>
+    <li><b>Use the six symbol buttons below the note</b> to toggle a title <code>#</code>, list <code>-</code>, to-do <code>[]</code>, quote <code>&gt;</code>, code block <code>```</code> or bold text <code>**</code>. Selecting several lines and pressing <code>```</code> wraps them into one code block; pressing it again turns each line back into a paragraph. From a paragraph, press Shift+Tab to reach the buttons, use ← and → to choose one, and press Enter to apply it.</li>
+    <li>Press ⌘B for bold, ⌘I for italics, ⌘E for inline code or ⌘⇧X for strikethrough. ⌘Enter checks or unchecks a to-do. On a link, it opens the address. Option-click (⌥-click) to edit the address.</li>
+    <li>Press Esc to return from the buttons with your selection intact. After formatting, ⌘Z restores both the text and the selection.</li>
+    <li>In a code block, select lines and press Tab to indent or Shift+Tab to outdent. Enter keeps the indentation. Shift+Enter starts at the left edge. At the end of the last code block or just before a final divider, press ↓ to write below it.</li>
+    <li>Copying within one block gives you the visible text. Copying across blocks gives you Markdown. Paste a whole multiline code block back into a paragraph in ro to keep its language label. Dragging from another app brings in plain text only.</li>
+    <li>Throw ro with a quick drag, or move the pointer onto ro and flick with two fingers. Click in midair to catch it. Hold on to throw it again. To leave ro where it is, pause before letting go.</li>
+    <li>Pull against the floor or a side of the screen and release for a bounce. Rub ro to make it smile, or sweep the pointer across the bottom layer without clicking to knock it loose.</li>
+    <li>Need to think out loud? Right-click ro and choose Settings, then Rubber duck mode, and ro listens.</li>
     <li><b>Look and Wardrobe</b> are one tap away, from the icons at the top of the window. Look sets Color (Light or Dark), Material (Clay or Glass), Size (Small, Medium or Big), and Walking (On or Off). ro answers a change with its body: it stretches, blinks, settles, or takes a step. <b>Right-click ro → Wardrobe…</b> goes straight to costumes.</li>
-    <li><b>Right-click ro</b> to open the menu: Open panel or Close panel, Send to menu bar, Stop walking or Walk again, Wardrobe, Language (English or 한국어), Settings, and Quit. Settings has Notice my pauses, ro's questions, What ro sends, Reactions, Open at login, Send feedback, and Check for updates.</li>
-    <li><b>Reduce Motion.</b> If macOS Reduce Motion is on, ro stops walking and doesn't dance or stretch.</li>
+    <li><b>Right-click ro</b> to open the menu: Open panel or Close panel, Send to menu bar, Stop walking or Walk again, Wardrobe, Take ro home (until you do), Suggest a feature, Language (English or 한국어), Settings, and Quit. Settings has Notice my pauses, ro's questions, What ro sends, Reactions, Rubber duck mode, Open at login, and Check for updates.</li>
+    <li><b>Suggest a feature</b> opens a bubble where you can write a feature you’d like ro to have, up to 200 characters. Before it goes, ro shows you exactly what will be sent, with emails, phone numbers, file paths and file names hidden, and waits 6 seconds in case you want to edit it. ro’s maker reads every one. Only your words and the app version are sent.</li>
+    <li><b>Reduce Motion.</b> If macOS Reduce Motion is on, ro stops walking and doesn't dance or stretch. On January 1 it just smiles under the year.</li>
     <li><b>In the menu bar,</b> a click opens the note. The menu is on right-click (or Control-click). It lists the settings directly, along with Bring to desktop and Call to bottom right.</li>
+  </ul>
+
+  <h2 id="home" data-perch="home">Taking ro home</h2>
+  <p>Everything is open for 20 days, no card needed. ro costs $9.99, paid once, and it asks less nicely as time goes on.</p>
+  <ul>
+    <li><b>Days 1 to 7.</b> ro doesn't ask.</li>
+    <li><b>Days 8 to 20.</b> If you let ro speak up, it asks in a bubble every 3 hours, then every 2, then every hour.</li>
+    <li><b>From day 21.</b> Writing notes, the wardrobe, ro's look, walking and reaction settings, and menu bar mode are locked. If you let ro speak up, a window opens every 10 minutes when you pause. You can still read and copy your note, suggest a feature, change the language or privacy settings, and quit.</li>
+    <li><b>From day 30.</b> ro stops blinking. It really wants to go home with you.</li>
+    <li><b>Take ro home</b> opens checkout in your browser. When you've paid, ro notices and everything opens.</li>
+    <li><b>I already bought ro</b> is for a purchase made on this website or on another Mac. Type the email you used at checkout. If there’s a key in the field, click it to pick the email from Passwords. One purchase works on up to 5 of your Macs.</li>
   </ul>
 
   <h2 id="privacy" data-perch="privacy">Privacy</h2>
@@ -95,7 +116,7 @@
       <div class="row"><span>Whether you're typing</span><span>Used</span></div>
       <div class="row"><span>The name of the front app</span><span>Used</span></div>
       <div class="row"><span>Whether music is playing</span><span>Used, never the song</span></div>
-      <div class="row"><span>The internet</span><span>Update checks, and what you choose to send</span></div>
+      <div class="row"><span>The internet</span><span>Update checks, your purchase, and what you choose to send</span></div>
     </div>
     <div>
       <div class="row"><span>What you type</span><span class="no">Never</span></div>
@@ -103,11 +124,12 @@
       <div class="row"><span>Your files and notes</span><span class="no">Never sent</span></div>
     </div>
   </div>
-  <p>ro sometimes asks you a question in its bubble, and stands still while it waits. If your answer is a request, like staying put or getting smaller, ro does it right away. When you first open ro, it asks once whether it can send your answers and daily counts of how often you use it. Unless you say yes, answers stay on your Mac and nothing is counted. You can see or turn this off under What ro sends in the menu. The full details are on the <a href="../privacy/">privacy page</a>.</p>
+  <p>ro keeps its own settings and notes private. If other accounts on this Mac may have access to another file or folder in ~/.ro, choose <b>Make it private</b> or <b>Keep as is</b>. If access expands, ro asks again. To reset all your choices, open <b>Look → Ask again</b>.</p>
+  <p>ro sometimes asks you a question in its bubble, and stands still while it waits. If your answer is a request, like staying put or getting smaller, ro does it right away. When you first open ro, it asks once whether it can send your answers and daily counts of how often you use it. Unless you say yes, answers stay on your Mac and nothing is counted. You can see or turn this off under What ro sends in the menu. The full details are on the <a href="../privacy/">privacy page</a>. What you write in Suggest a feature is sent only when you press Send.</p>
 
   <h2 id="install" data-perch="install">Install</h2>
-  <p>After checkout, download the file on that page, open it, and move ro to Applications. If you need it again, it stays in <a href="https://polar.sh/robot/portal">Polar's customer portal</a>. ro checks for updates once a day and installs them by itself. It needs an Apple Silicon Mac with macOS 13 or later.</p>
-  <div class="cta" style="margin-bottom:80px"><a class="btn" data-dl rel="nofollow" href="https://license.getropet.com/buy?plan=ro">Get ro for Mac</a><a class="btn ghost" href="../index.html">Try it on the home page</a></div>
+  <p>Download the file, open it, and move ro to Applications. No account, no card. ro checks for updates once a day and installs them by itself. It needs an Apple Silicon Mac with macOS 13 or later.</p>
+  <div class="cta" style="margin-bottom:80px"><a class="btn" data-dl href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Try ro free for 20 days</a><a class="btn ghost" href="../index.html">Try it on the home page</a></div>
 </main>
 
 <footer class="foot"><div class="wrap"><a href="../">Home</a><a href="../privacy/">Privacy</a><a href="../terms/">Terms</a></div></footer>

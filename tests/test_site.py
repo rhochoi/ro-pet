@@ -29,6 +29,7 @@ ALL_PAGES = PAGES + HOME_PAGES[1:]
 ROAM_PAGES = [p for p in PAGES if p not in HOME_PAGES]
 # 사이트 밖으로 거는 링크는 여기만(비공개 ro.bot 저장소 링크는 방문자에게 404, 기획서 '위험')
 BUY = "https://license.getropet.com/buy?plan=ro"
+DMG = "https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg"
 PRICE = "$9.99"   # Polar 상품 "ro for Mac"의 가격과 같아야 한다(2026-12-29)
 EXTERNAL_OK = ("https://github.com/rhochoi/ro-pet/", "https://polar.sh/", BUY)
 
@@ -120,38 +121,48 @@ class SiteStaticTest(unittest.TestCase):
         self.assertEqual(found, {"support@getropet.com"})
 
     def test_legal_pages_describe_what_is_sold(self):
-        # ro 한 번 결제·코스튬 포함·만료 없음·본인 Mac이면 몇 대든·이미 받은 사람은 그대로(2026-12-29)
+        # ro 한 번 결제·코스튬 포함·만료 없음·본인 Mac 5대까지·이미 받은 사람은 그대로(2026-12-29)
         terms, refund, privacy = (_plain(f"{p}/index.html") for p in ("terms", "refund", "privacy"))
-        for text in (PRICE, "paid once", "doesn't expire", "Santa hat", "Scarf", "Rudolph", "as many of your own Macs as you like",
+        for text in (PRICE, "paid once", "doesn't expire", "Santa hat", "Scarf", "Rudolph", "up to 5 of your own Macs",
                      "tax may be added at checkout",     # 가격은 세금 별도: 사는 곳에 따라 결제 화면에서 더해진다(2026-12-12)
                      "you don't need to buy it"):
             self.assertIn(text, terms)
         self.assertNotIn("one Mac at a time", terms + (SITE / "assets/ro-roam/ro-roam.js").read_text(encoding="utf-8"))
         self.assertIn("you keep ro and the costumes", refund)          # 겨울 세트를 산 사람에게 한 약속은 그대로다
-        self.assertIn("every 15 seconds for up to 2 hours", privacy)   # 0.11.2까지의 앱은 아직 이렇게 한다
-        self.assertIn("Newer versions open every costume without asking anyone", privacy)
+        self.assertIn("every 15 seconds for up to 2 hours, then once an hour for up to a week", privacy)
+        self.assertIn("We don’t save or log that email", privacy)      # '이미 샀어'
+
+    def test_trial_is_told_before_the_download(self):
+        """7일 조용, 21일째부터 잠금, 2027-01-01 전에 쓰던 사람은 무료. 앱 코드와 맞는지는 앱을 만드는 저장소의 시험이 본다."""
+        terms = _plain("terms/index.html")
+        for text in ("free for 20 days", "After 7 days", "After 20 days", "every 10 minutes", "You can still read and copy your notes", "before 2027-01-01"):
+            self.assertIn(text, terms)
+        for page, words in (("index.html", ("Try ro free for 20 days", "What happens after 20 days?")), ("ko/index.html", ("20일 무료로 써 보기", "20일이 지나면 어떻게 돼요?"))):
+            for w in words:
+                self.assertIn(w, _plain(page), page)
 
     def test_nothing_still_says_ro_is_free(self):
+        """체험은 무료지만 ro가 무료는 아니다."""
         for path in (*SITE.rglob("*.html"), SITE / "assets/ro-roam/ro-roam.js", SITE / "assets/memo.js"):
             text = path.read_text(encoding="utf-8")
-            self.assertNotRegex(text, r"(?i)\$4\.99|무료|get ro, free|download free|ro is free|i'm free|it's free|\bfree ·|a free notepad", path)
+            self.assertNotRegex(text, r"(?i)\$4\.99|ro는 무료|ro 무료로 받기|get ro, free|download free|ro is free(?! for \d+ days)|i'm free|it's free(?! for \d+ days)|\bfree ·|a free notepad", path)
         share = (SITE.parent / "scripts/build-site-share.py").read_text(encoding="utf-8")
         self.assertNotRegex(share, r"Free\.|무료")
 
-    def test_every_buy_button_is_paid_and_counted(self):
-        """구매 버튼은 모두 우리 서버의 한 주소를 연다. 무료 파일 주소는 사이트 어디에도 없다."""
+    def test_download_buttons_are_counted_and_buying_goes_through_our_server(self):
+        """받기 버튼은 모두 최신 설치 파일 하나를 받고 허브가 센다. 결제 링크는 우리 서버를 지난다."""
         for page in ("index.html", "ko/index.html", "docs/index.html", "ko/docs/index.html"):
             html = (SITE / page).read_text(encoding="utf-8")
             links = re.findall(r"<a [^>]*>", html)
+            self.assertGreaterEqual(len([a for a in links if DMG in a]), 2, page)
             buy = [a for a in links if BUY in a]
-            self.assertGreaterEqual(len(buy), 2, page)
-            self.assertTrue(all('rel="nofollow"' in a for a in buy), page)
+            self.assertEqual(len(buy), 0 if "docs" in page else 1, page)
+            self.assertTrue(all('rel="nofollow"' in a and "data-dl" not in a for a in buy), page)   # 결제는 서버가 센다
             body = re.sub(r"<noscript>.*?</noscript>", "", html, flags=re.S)
-            self.assertTrue(all("data-dl" in a for a in re.findall(r"<a [^>]*>", body) if BUY in a), page)   # 허브가 세는 표시
+            self.assertTrue(all("data-dl" in a for a in re.findall(r"<a [^>]*>", body) if DMG in a), page)   # 허브가 세는 표시
             self.assertIn(PRICE, _plain(page), page)
         for path in (*SITE.rglob("*.html"), *SITE.rglob("*.js")):
             text = path.read_text(encoding="utf-8")
-            self.assertNotIn("releases/latest/download", text, path)
             self.assertNotIn("buy.polar.sh", text, path)
 
     def test_legal_pages_are_finalized(self):
@@ -334,10 +345,11 @@ class SiteMatchesAppTest(unittest.TestCase):
     EXEMPT = {
         "Preview expressions & motion": "개발용: 배포 앱(ro.app)에는 없다",
         "Ask me things sometimes": "ro's questions 하위 항목: 부모 항목을 적었다",
+        "Send feedback…": "0.12.0에서 '기능 제안하기…'로 바뀌었다(이 저장소의 ro/는 0.11.0 코드)",
         "Quit ro": "문서에는 Quit으로 적는다",
     }
     ALIAS = {"Quit ro": "Quit"}  # 문서가 줄여 쓰는 이름
-    # 이 저장소의 ro/는 0.11.0 코드이고 배포되는 앱은 0.11.2다. 그사이 한국어 이름이 바뀐 항목
+    # 이 저장소의 ro/는 0.11.0 코드이고 배포되는 앱은 0.12.0이다. 그사이 한국어 이름이 바뀐 항목
     RENAMED_KO = {"Open panel": "창 열기", "Close panel": "창 닫기", "Notice my pauses": "쉴 때 말 걸기"}
 
     @classmethod
@@ -384,10 +396,10 @@ class SiteMatchesAppTest(unittest.TestCase):
             self.assertIn(word, self.ko, f"site/ko/docs에 {word} 설명 없음")
 
     def test_home_note_is_the_apps_own_editor(self):
-        # 홈의 편집기는 앱 0.11.2의 편집기 코드 그대로다. 앱 코드와 맞는지는 앱을 만드는 저장소의 시험이 본다.
+        # 홈의 편집기는 앱 0.12.0의 편집기 코드 그대로다. 앱 코드와 맞는지는 앱을 만드는 저장소의 시험이 본다.
         # 이 저장소의 ro/는 0.11.0이라 견줄 수 없으므로, 여기서는 옮긴 파일을 손으로 고치지 않았는지만 본다
         digest = hashlib.sha256((SITE / "assets/note.js").read_bytes()).hexdigest()
-        self.assertEqual(digest, "71bf0b28ff88cb710ccf4e83ebeb1fcde0daaf14ff47bdae5ec0c14644e75753")
+        self.assertEqual(digest, "5df3a7a591bab403e4ef3a1fa5fa933251b8daf7434f0efde58095461104d3b9")
 
     def test_home_facts_match_the_app_and_refund_page(self):
         for page, days in (("index.html", "14 days"), ("ko/index.html", "14일")):
@@ -524,7 +536,7 @@ class SiteBrowserTest(unittest.TestCase):
         page.fill("#rr-q", "how much is it")
         page.keyboard.press("Enter")
         page.wait_for_function("document.querySelector('.rr-say').textContent.includes('paid once')", timeout=5000)
-        self.assertIn("free to download", page.text_content(".rr-say"))
+        self.assertIn(PRICE, page.text_content(".rr-say"))
         page.fill("#rr-q", "weather forecast tomorrow")
         page.keyboard.press("Enter")
         page.wait_for_function("document.querySelector('.rr-say').textContent.includes('or the download')", timeout=5000)
@@ -573,7 +585,7 @@ class SiteBrowserTest(unittest.TestCase):
             self.assertLessEqual(box[1], 375, path)
 
     def test_portal_link_follows_config(self):
-        page, _ = self.open("thanks/", 1280)
+        page, _ = self.open("refund/", 1280)
         page.evaluate("() => { RO_SITE.portal = 'https://portal.example.test/x'; RO_SITE_APPLY(); }")
         self.assertEqual(page.get_attribute("[data-portal]", "href"), "https://portal.example.test/x")
         self.assertTrue(page.is_visible("[data-portal]"))  # 포털은 https 주소가 설정돼 있을 때만 보인다

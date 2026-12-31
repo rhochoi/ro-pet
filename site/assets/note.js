@@ -10,12 +10,13 @@ const RoNote = (() => {
   const CHECK = '<svg viewBox="0 0 16 16" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 4.8"/></svg>';
   // ₩₩₩는 한글 자판에서 ` 키를 세 번 친 것이다.
   // 줄 앞 기호 → 블록. 스페이스를 누르는 순간 기호가 사라지고 서식이 된다
+  const CODE_START = /^(?:```([\w+#-]*)|₩₩₩)$/;
   const SHORTCUTS = [[/^#$/, "h1"], [/^#{2,3}$/, "h2"], [/^[-*+]$/, "li"], [/^\d{1,3}[.)]$/, "ol"], [/^\[ ?\]$/, "todo"],
-                     [/^\[[xX]\]$/, "done"], [/^>$/, "quote"], [/^(```\w*|₩₩₩)$/, "code"], [/^(---|\*\*\*)$/, "hr"]];
+                     [/^\[[xX]\]$/, "done"], [/^>$/, "quote"], [CODE_START, "code"], [/^(---|\*\*\*)$/, "hr"]];
   const KEEP = new Set(["li", "ol", "todo", "quote"]);   // Enter를 쳐도 다음 줄이 같은 모양으로 이어지는 블록
   const LISTS = new Set(["li", "ol", "todo"]);           // 하위 항목을 가질 수 있는 블록
   const MAX_LEVEL = 3;                                   // 좁은 창이라 네 단까지만
-  const INLINE = [[/\*\*([^*]+)\*\*$/, "b"], [/~~([^~]+)~~$/, "s"], [/`([^`]+)`$/, "code"],
+  const INLINE = [[/__([^_]+)__$/, "b"], [/\*\*([^*]+)\*\*$/, "b"], [/~~([^~]+)~~$/, "s"], [/`([^`]+)`$/, "code"],
                   [/(?:^|[^*\w])\*([^*\s][^*]*)\*$/, "i"], [/(?:^|[^_\w])_([^_\s][^_]*)_$/, "i"]];
   let saved = null, timer = 0, loaded = false, painting = 0;
   // 다른 앱에서 쓴 글을 지키는 기억: 읽은 원문과, 블록마다 그 블록을 만든 원문 줄. 고치지 않은 줄은 원문 그대로 적는다(2026-12-21)
@@ -230,7 +231,7 @@ const RoNote = (() => {
           inner = w + m[1].length + space;
           b = makeBlock(ol ? "ol" : box ? (box[1] === " " ? "todo" : "done") : "li", box ? (box[2] === "<br>" ? "" : box[2] || "") : body, lv);
           if (ol && first) b._start = num;
-          info = { list: { pad, sign: ol ? m[1].slice(-1) : m[1], gap: m[3] ? m[2] : " ", space, num }, said: body };
+          info = { list: { lv, pad, sign: ol ? m[1].slice(-1) : m[1], gap: m[3] ? m[2] : " ", space, num }, said: body };
           last = ol ? { n: first ? num : last.n + 1, lv } : lv <= (last ? last.lv : -1) ? null : last;
           if (ol) info.list.nth = last.n;
         }
@@ -239,7 +240,7 @@ const RoNote = (() => {
       if (b.dataset.t === "p") info = { said: l };
       if (!LISTS.has(b.dataset.t)) { stack = []; last = null; }
       out.push(b);
-      b._md = { pid, src: lines.slice(start, i + 1).join("\n"), blank: before, gaps: gapsMade, prev, ...info };
+      b._md = { pid, type: b.dataset.t, src: lines.slice(start, i + 1).join("\n"), blank: before, gaps: gapsMade, prev, ...info };
       made.push(b);
       prev = b;
     }
@@ -323,13 +324,14 @@ const RoNote = (() => {
     return out.join("\u0001");
   }
   // 블록을 줄로 적는다. 다른 마크다운 앱은 붙은 줄을 한 문단으로 읽으므로 블록 사이에 빈 줄을 둔다(목록끼리는 붙인다)
-  function raw() {
-    const all = blocks(), lines = [];
+  function raw(all = blocks()) {
+    const lines = [];
     let before = null, blank = 0;
-    written().forEach((line, i) => {
+    written(all).forEach((line, i) => {
       const md = all[i]._md;
       if (all[i].dataset.t === "p" && !textOf(all[i]).trim() && !line.trim()) { blank++; return; }
-      if (md && md.prev === before && md.gaps === blank) {   // 원문에서 이어진 두 블록 사이는 원문의 빈 줄 수를 지킨다(표·붙은 줄이 깨지지 않게)
+      if (md && md.prev === before && md.gaps === blank &&
+          (md.blank || md.type === all[i].dataset.t && (!before || before._md?.type === before.dataset.t))) {   // 원문에서 이어진 두 블록 사이는 원문의 빈 줄 수를 지킨다(표·붙은 줄이 깨지지 않게)
         lines.push(...Array(md.blank).fill(""), line);
         before = all[i]; blank = 0;
         return;
@@ -344,15 +346,19 @@ const RoNote = (() => {
   }
   // 목록 줄의 머리(들여쓰기·기호·번호)를 정한다. 원문의 머리를 먼저 쓰고, 새 항목은 옆 항목을 따른다.
   // 읽을 때와 같은 셈으로 확인해서, 적은 글을 다시 읽어도(다른 앱에서도) 단이 그대로다
-  function leads() {
-    const nums = numbers();
+  function leads(list = blocks()) {
+    const nums = numbers(list);
     let stack = [], peers = [];   // peers: 단마다 마지막 항목의 머리
-    return blocks().map((b, i, all) => {
+    return list.map((b, i, all) => {
       const lv = level(b), t = b.dataset.t, ol = t === "ol";
       if (!LISTS.has(t)) { stack = []; peers = []; return null; }
       const own = b._md && b._md.list && isNaN(b._md.list.num) !== ol ? b._md.list : null;
       const peer = peers[lv], up = peers[lv - 1];
-      const fits = (pad) => Math.min(nest(stack, wide(pad)), MAX_LEVEL) === lv;
+      const fits = (pad) => {
+        const w = wide(pad), depth = nest(stack, w), parent = stack[depth - 1];
+        return Math.min(depth, MAX_LEVEL) === lv &&
+          (w < (parent?.text || 0) + 4 || own && own.pad === pad && own.lv === lv);
+      };
       let below = null;   // 첫 하위 항목으로 새로 넣었으면 바로 아래 형제를 따른다
       if (!own && !peer) for (let k = i + 1; !below && k < all.length && LISTS.has(all[k].dataset.t) && level(all[k]) >= lv; k++) if (level(all[k]) === lv) below = all[k]._md && all[k]._md.list || {};
       const pads = [own && own.pad, peer && peer.pad, below && below.pad, lv ? " ".repeat(Math.max(up.w + 4, up.text)) : "", lv ? " ".repeat(up.text) : ""];
@@ -367,19 +373,19 @@ const RoNote = (() => {
       return { head: pad + mark + gap, same: !!own && pad === own.pad && (!ol || n === own.num) };
     });
   }
-  function written() {
-    const heads = leads();
-    return blocks().map((b, i) => {
+  function written(list = blocks()) {
+    const heads = leads(list);
+    return list.map((b, i) => {
       const t = b.dataset.t, md = b._md, lead = heads[i];
       if (pristine(b) && (!lead || lead.same)) return md.src;   // 고치지 않은 줄은 읽은 그대로
       if (t === "code") {   // 원문의 울타리와 언어 표시를 지킨다. 코드 안에 울타리가 있으면 더 길게 감싼다
-        const [pad, q0, lang] = md && md.fence || ["", "```", ""], text = textOf(b), c = q0[0];
+        const [pad, q0, lang] = md && md.fence || ["", "```", b._lang || ""], text = textOf(b), c = q0[0];
         const q = c.repeat(Math.max(q0.length, ...(text.match(new RegExp("^[ \\t]*" + c + "{3,}", "gm")) || []).map((x) => x.trim().length + 1)));
         return [q + lang, ...text.split("\n"), q].map((x) => x && pad + x).join("\n");
       }
       if (t === "hr") return "---";
       const top = (x) => (HEAD.exec(x) || [])[0];
-      const safe = (x) => md && top(x) && top(x) === top(md.said || "") ? x : esc(x);   // 원문이 \ 없이 적은 줄 머리(인용 안의 "- ")는 고쳐도 그대로 둔다
+      const safe = (x) => md && md.type === t && top(x) && top(x) === top(md.said || "") ? x : esc(x);   // 원문이 \ 없이 적은 줄 머리(인용 안의 "- ")는 고쳐도 그대로 둔다
       const line = (x) => {
         if (t === "h1" || t === "h2") {
           if (md && md.under && (md.under.trim()[0] === "=") === (t === "h1") && x.trim() && !x.includes("\n")) return /^[ \t]*/.exec(md.src)[0] + esc(x.trim()) + "\n" + md.under;
@@ -401,7 +407,8 @@ const RoNote = (() => {
     });
   }
   function serialize() {
-    const now = blocks();
+    const now = blocks(), last = now.at(-1);
+    if (last?._temporary && last.dataset.t === "p" && !textOf(last)) now.pop();
     if (origin && now.length === origin.list.length && now.every((b, i) => b === origin.list[i] && pristine(b))) return origin.md;   // 아무것도 안 고쳤으면 파일 그대로
     const lines = raw();
     while (lines.length && lines[lines.length - 1] === "") lines.pop();
@@ -409,9 +416,9 @@ const RoNote = (() => {
   }
 
   // ---------- 하위 항목 ----------
-  function numbers() {   // 번호 목록은 단마다 따로 센다. 하위 항목이 끼어도 상위 번호는 이어진다. 3번부터 적힌 목록은 3번부터 센다
+  function numbers(list = blocks()) {   // 번호 목록은 단마다 따로 센다. 하위 항목이 끼어도 상위 번호는 이어진다. 3번부터 적힌 목록은 3번부터 센다
     const count = [];
-    return blocks().map((b) => {
+    return list.map((b) => {
       const lv = level(b);
       if (!LISTS.has(b.dataset.t)) { count.length = 0; return 0; }
       count.length = Math.min(count.length, lv + 1);
@@ -439,6 +446,7 @@ const RoNote = (() => {
   }
 
   // ---------- 커서 ----------
+  const editable = (b) => b.dataset.t !== "hr";
   function curBlock() {
     const sel = getSelection();
     if (!sel.rangeCount || !ed.contains(sel.anchorNode)) return null;
@@ -475,7 +483,7 @@ const RoNote = (() => {
     // 직접 놓은 커서는 브라우저가 따라가지 않는다. 긴 메모에서도 커서 줄이 보이게 한다
     const r = document.createRange();
     r.setStart(node, at);
-    const c = r.getClientRects()[0] || b.getBoundingClientRect(), box = ed.getBoundingClientRect();
+    const c = [...r.getClientRects()].find((x) => x.height) || b.getBoundingClientRect(), box = ed.getBoundingClientRect();
     if (c.bottom + 6 > box.bottom) ed.scrollTop += c.bottom + 6 - box.bottom;   // 글자 위아래의 줄 여백(약 5px)까지
     else if (c.top - 6 < box.top) ed.scrollTop -= box.top - c.top + 6;
   }
@@ -499,7 +507,20 @@ const RoNote = (() => {
   // 줄 나누기·서식·Tab은 블록을 직접 바꾸므로 브라우저의 되돌리기가 따라오지 못한다. 메모 전체를 한 장씩 기억해 되돌린다
   const past = [];
   let now = -1, typedAt = 0, traveling = false, composing = false;
-  function where() { const b = curBlock(); return b ? [blocks().indexOf(b), caretOffset(b)] : null; }
+  function cursor() { const b = curBlock(); return b ? [blocks().indexOf(b), caretOffset(b)] : null; }
+  function where() {
+    const s = selection();
+    if (!s) return null;
+    const all = blocks(), a = all.indexOf(s.a);
+    return { a, from: s.from, z: s.collapsed ? a : all.indexOf(s.z), to: s.collapsed ? s.from : s.to, back: s.back };
+  }
+  function nearestEditable(all, index) {
+    const i = Math.max(0, Math.min(index, all.length - 1));
+    for (let d = 0; d < all.length; d++) {
+      const b = [all[i + d], all[i - d]].find((x) => x && editable(x));
+      if (b) return b;
+    }
+  }
   function remember(typing) {
     const md = raw().join("\n"), t = performance.now();
     if (past[now] && past[now].md === md) { past[now].at = where() || past[now].at; return; }
@@ -514,8 +535,12 @@ const RoNote = (() => {
     typedAt = 0;
     const { md, at } = past[now];
     ed.replaceChildren(...parse(md));
-    const b = blocks()[at ? at[0] : 0] || blocks().at(-1);
-    place(b, at ? at[1] : 0);
+    const all = blocks(), a = nearestEditable(all, at?.a ?? 0), z = nearestEditable(all, at?.z ?? 0);
+    if (a && z) {
+      const from = Math.min(at?.from ?? 0, textOf(a).length), to = Math.min(at?.to ?? 0, textOf(z).length);
+      if (a === z && from === to) place(a, from);
+      else restore({ a, z, from, to, back: at.back });
+    }
     clearTimeout(leaving); leaving = 0;
     traveling = true;   // 되돌리는 동안의 변화는 새 기록이 아니다
     afterChange();
@@ -536,9 +561,9 @@ const RoNote = (() => {
     // 코드 안의 굵게·기울임도 벗긴다. 마크다운은 코드 안에 서식을 담지 못해 다시 열면 사라진다
     const husks = [...ed.querySelectorAll("font, span, code :is(b, strong, i, em, s, code), .nb[data-t='code'] :is(b, strong, i, em, s, code)")].filter((n) => !n.closest(".nb-check"));
     if (husks.length && !composing) {   // 조합 중에 글자 자리를 옮기면 한글이 깨진다
-      const at = where();
+      const savedRange = selection();
       husks.reverse().forEach((n) => n.replaceWith(...n.childNodes));
-      if (at) place(blocks()[at[0]], at[1]);
+      if (savedRange) restore(savedRange);
     }
     if (!blocks().length) ed.append(makeBlock("p", ""));
     let room = 0;   // 바로 위 항목보다 한 단까지만 깊을 수 있다. 상위가 사라지면 하위가 따라 올라온다
@@ -554,11 +579,15 @@ const RoNote = (() => {
       if (chk) chk.setAttribute("aria-checked", String(b.hasAttribute("data-done")));
     }
     const here = !composing && curBlock();
-    if (here && here.dataset.t !== "hr" && !here.textContent.includes(ZW) && !textOf(here)) { fill(here); place(here, 0); }   // 글자를 다 지운 줄도 지킨다
+    if (here && editable(here) && getSelection().isCollapsed && getSelection().anchorNode === ed) {
+      fill(here);
+      place(here, getSelection().anchorOffset >= ed.children.length ? textOf(here).length : 0);
+    }
+    if (getSelection().isCollapsed && here && here.dataset.t !== "hr" && !here.textContent.includes(ZW) && !textOf(here)) { fill(here); place(here, 0); }   // 글자를 다 지운 줄도 지킨다
     const all = blocks();
     pane.classList.toggle("empty", all.length === 1 && all[0].dataset.t === "p" && !textOf(all[0]));
     if (!painting) painting = requestAnimationFrame(() => { painting = 0; underline(); });
-    lookSoon();
+    lookSoon(); updateToolbar();
     if (loaded && !traveling) remember(typing === true);
     schedule();
   }
@@ -579,7 +608,10 @@ const RoNote = (() => {
         setLevel(b, level(prev));
       }
       dropLeading(b, off);
-      if (type === "code") b.replaceChildren(document.createTextNode(textOf(b)));   // 코드 안에는 서식이 없다
+      if (type === "code") {
+        b._lang = CODE_START.exec(before)[1] || "";
+        b.replaceChildren(textNode(textOf(b)));
+      }
       setType(b, type);
       if (type === "hr") {
         const next = makeBlock("p", "");
@@ -599,14 +631,64 @@ const RoNote = (() => {
     fill(b);
     place(b, at + str.length);
   }
-  function tidy(b) {   // 글이 생긴 줄의 빈 글자를 걷는다. 화살표가 한 번 헛도는 일이 없게. 서식 바로 뒤의 것은 커서 자리라 둔다
-    if (!textOf(b) || !getSelection().isCollapsed) return;
-    const extra = body(b).filter((n) => n.nodeType === 3 && n.nodeValue.includes(ZW)
-      && !(n.previousSibling && n.previousSibling.nodeType === 1 && !n.previousSibling.classList.contains("nb-check")));
-    if (!extra.length) return;
-    const at = caretOffset(b);
-    for (const n of extra) n.nodeValue = n.nodeValue.replace(/\u200B/g, "");
-    place(b, at);
+  function tidy(b) {
+    if (composing || !textOf(b) || !getSelection().isCollapsed) return;
+    const walk = document.createTreeWalker(b, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) {
+      if (!n.data.includes(ZW) || !n.data.replace(/\u200B/g, "") &&
+          (n.parentNode !== b || n.previousSibling?.matches?.("b,strong,i,em,s,del,strike,code"))) continue;
+      for (let i = n.length - 1; i >= 0; i--) if (n.data[i] === ZW) n.deleteData(i, 1);
+    }
+  }
+  function temporaryParagraph() {
+    const empty = makeBlock("p", "");
+    empty._temporary = true;
+    ed.append(empty);
+    return empty;
+  }
+  function belowLastBlock() {
+    const empty = temporaryParagraph();
+    ed.focus(); place(empty, 0);
+  }
+  // 서식 끝의 빈 글자를 지나갈 때 이모지와 조합형 글자도 한 번에 한 글자씩 다룬다.
+  function step(b, key) {
+    const s = getSelection(), n = s.anchorNode, at = caretOffset(b), text = textOf(b);
+    if (at === text.length && (key === "ArrowDown" || key === "ArrowRight")) {
+      let next = b.nextElementSibling;
+      while (next && !editable(next)) next = next.nextElementSibling;
+      if (!next && (b.nextElementSibling || b.dataset.t === "hr" || key === "ArrowDown" && b.dataset.t === "code")) {
+        belowLastBlock();
+        return true;
+      }
+    }
+    if (key === "ArrowDown") return false;
+    const forward = key === "ArrowRight" || key === "Delete", arrow = key.startsWith("Arrow");
+    const edge = forward ? at === text.length : at === 0;
+    const ghost = n.nodeType === 3 && n.data === ZW;
+    if (key === "ArrowRight" && edge && !ghost && (n.nodeType === 3 ? n.parentElement : n)?.closest("b,strong,i,em,s,del,strike,code")) {
+      const tail = b.lastChild;
+      if (tail.nodeType !== 3 || tail.data !== ZW) b.append(textNode(ZW));
+      s.collapse(b.lastChild, 1);
+      return true;
+    }
+    if (edge && arrow) {
+      const side = forward ? "nextElementSibling" : "previousElementSibling";
+      let other = b[side];
+      if (!ghost && (!other || editable(other))) return false;
+      while (other && !editable(other)) other = other[side];
+      if (other) place(other, forward ? 0 : textOf(other).length);
+      return true;
+    }
+    if (!ghost || edge) return false;
+    const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
+    const part = segments.containing(forward ? at : at - 1);
+    const end = forward ? part.index + part.segment.length : part.index;
+    if (arrow) place(b, end);
+    else {
+      s.setBaseAndExtent(...pointAt(b, at), ...pointAt(b, end));
+      deleteSelection(); afterChange();
+    }
+    return true;
   }
   function merge(a, b) {   // b의 글을 a 끝에 잇는다. 커서는 이은 자리에
     const at = textOf(a).length;
@@ -616,27 +698,52 @@ const RoNote = (() => {
     b.remove();
     prune(a); fill(a); place(a, at);
   }
-  function deleteSelection() {   // 여러 줄에 걸친 선택을 지우고 앞뒤를 한 줄로 잇는다. 한 줄 안의 선택이면 false
-    const sel = getSelection();
-    if (!sel.rangeCount || sel.isCollapsed) return false;
-    const r = sel.getRangeAt(0);
+  function selected(r) {
     const hit = blocks().filter((b) => r.intersectsNode(b));
-    if (hit.length > 1 && r.endContainer === hit.at(-1) && r.endOffset === 0) hit.pop();   // 세 번 눌러 고른 한 줄은 다음 줄 머리에서 끝난다
-    const a = hit[0], z = hit.at(-1);
-    if (!a || a === z && a.contains(r.startContainer) && a.contains(r.endContainer)) return false;
-    const from = a.contains(r.startContainer) ? offsetOf(a, r.startContainer, r.startOffset) : 0;
-    const to = z.contains(r.endContainer) ? offsetOf(z, r.endContainer, r.endOffset) : textOf(z).length;
-    const clear = (b, x, y) => { const c = document.createRange(); c.setStart(...pointAt(b, x)); c.setEnd(...pointAt(b, y)); c.deleteContents(); };
-    if (a === z) clear(a, from, to);
-    else {
-      clear(z, 0, to);
-      clear(a, from, textOf(a).length);
+    if (hit.length > 1 && r.endContainer === hit.at(-1) && !r.endOffset) hit.pop();
+    return hit;
+  }
+  function span(b, r) {
+    return [b.contains(r.startContainer) ? offsetOf(b, r.startContainer, r.startOffset) : 0,
+            b.contains(r.endContainer) ? offsetOf(b, r.endContainer, r.endOffset) : textOf(b).length];
+  }
+  function portion(b, from, to) {
+    const r = document.createRange();
+    r.setStart(...pointAt(b, from)); r.setEnd(...pointAt(b, to));
+    return r;
+  }
+  function deleteSelection({ partial = true } = {}) {
+    const sel = getSelection();
+    if (!sel.rangeCount || sel.isCollapsed || !ed.contains(sel.anchorNode) || !ed.contains(sel.focusNode)) return false;
+    const r = sel.getRangeAt(0), hit = selected(r), a = hit[0], z = hit.at(-1);
+    if (!a) return false;
+    const [from] = span(a, r), [, to] = span(z, r);
+    if (a === z) {
+      if (!from && to === textOf(a).length) {
+        if (!editable(a)) setType(a, "p");
+        body(a).forEach((n) => n.remove());
+      } else if (partial) portion(a, from, to).deleteContents();
+      else return false;
+    } else {
+      portion(z, 0, to).deleteContents();
+      portion(a, from, textOf(a).length).deleteContents();
       for (const b of hit.slice(1, -1)) b.remove();
-      if (a.dataset.t === "hr") setType(a, "p");
-      if (z.dataset.t === "hr") z.remove(); else merge(a, z);
+      if (!editable(a)) setType(a, "p");
+      if (!editable(z)) z.remove(); else merge(a, z);
+      if (!from && !textOf(a)) { setType(a, "p"); setLevel(a, 0); }
     }
-    if (!from && !textOf(a)) { setType(a, "p"); setLevel(a, 0); }   // 통째로 지웠으면 서식도 남기지 않는다
     prune(a); fill(a); place(a, from);
+    return true;
+  }
+  function deleteTarget(b, target) {
+    if (!target) return false;
+    const [from, to] = span(b, target);
+    if (b.contains(target.startContainer) && b.contains(target.endContainer) &&
+        (from || to < textOf(b).length)) return false;
+    if (from < to) {
+      getSelection().setBaseAndExtent(...pointAt(b, from), ...pointAt(b, to));
+      deleteSelection();
+    }
     return true;
   }
   function enter(soft) {
@@ -646,8 +753,13 @@ const RoNote = (() => {
     const t = b.dataset.t, text = textOf(b), at = caretOffset(b);
     if (t === "hr") { const n = makeBlock("p", ""); b.after(n); place(n, 0); return; }
     if (t === "code") {
-      if (soft || text && !(text.endsWith("\n") && at === text.length)) { insertRaw(b, "\n"); return; }
+      if (soft) { insertRaw(b, "\n"); return; }
       if (!text) { setType(b, "p"); fill(b); place(b, 0); return; }
+      if (at !== text.length || !/\n[ \t\u00a0]*$/.test(text)) {
+        const line = text.slice(0, at).split("\n").at(-1);
+        insertRaw(b, "\n" + /^[ \t\u00a0]*/.exec(line)[0]);
+        return;
+      }
       dropTrailingNewline(b);   // 코드 끝 빈 줄에서 Enter: 코드 블록을 빠져나온다
       const out = makeBlock("p", ""); b.after(out); place(out, 0);
       return;
@@ -664,7 +776,7 @@ const RoNote = (() => {
       } else insertRaw(b, "\n");
       return;
     }
-    if (t === "p" && at === text.length && /^(---|\*\*\*|```\w*|₩₩₩)$/.test(text) && shortcut(b)) return;   // 스페이스 대신 Enter를 쳐도 된다
+    if (t === "p" && at === text.length && (/^(---|\*\*\*)$/.test(text) || CODE_START.test(text)) && shortcut(b)) return;   // 스페이스 대신 Enter를 쳐도 된다
     if (!text && level(b)) { shift(-1); return; }                        // 빈 하위 항목: 한 단씩 올라온다
     if (!text && t !== "p") { setType(b, "p"); fill(b); place(b, 0); return; }   // 빈 목록·제목: 보통 줄로
     const same = KEEP.has(t) ? t : "p";
@@ -684,12 +796,44 @@ const RoNote = (() => {
     b.after(next);
     place(next, 0);
   }
+  function indentCode(b, back) {
+    const s = selection(), text = textOf(b);
+    if (s.collapsed && !back) { insertRaw(b, "    "); return; }
+    let pos = 0, shiftFrom = 0, shiftTo = 0;
+    const lines = text.split("\n").map((line) => {
+      const start = pos;
+      pos += line.length + 1;
+      if (pos <= s.from || start > s.to || start === s.to && !s.collapsed) return line;
+      const change = back ? -/^(?:\t| {0,4})/.exec(line)[0].length : 4;
+      if (start <= s.from) shiftFrom += Math.max(change, start - s.from);
+      shiftTo += Math.max(change, start - s.to);
+      return back ? line.slice(-change) : "    " + line;
+    });
+    b.textContent = lines.join("\n");
+    fill(b);
+    restore({ ...s, from: s.from + shiftFrom, to: s.to + shiftTo });
+  }
+  function takeCodeLine(code, paragraph) {
+    const [line, ...rest] = textOf(code).split("\n");
+    const at = paragraph ? textOf(paragraph).length : 0;
+    if (!paragraph) { paragraph = makeBlock("p", ""); code.before(paragraph); }
+    paragraph.append(textNode(line));
+    if (rest.length) { code.textContent = rest.join("\n"); fill(code); }
+    else code.remove();
+    prune(paragraph); fill(paragraph); place(paragraph, at);
+  }
+  function appendCode(code, next) {
+    const extra = textOf(next), at = textOf(code).length;
+    if (extra) code.textContent = textOf(code) + "\n" + extra;
+    next.remove(); fill(code); place(code, at);
+  }
   function tab(b, back) {
     const r = getSelection().getRangeAt(0);
     const picked = blocks().filter((x) => r.intersectsNode(x));
     if (picked.every((x) => LISTS.has(x.dataset.t))) return shift(back ? -1 : 1);
-    if (back || picked.length > 1) return false;
-    if (b.dataset.t === "code") { insertRaw(b, "    "); return true; }
+    if (picked.length > 1) return false;
+    if (b.dataset.t === "code") { indentCode(b, back); return true; }
+    if (back) return false;
     const prev = b.previousElementSibling;
     if (b.dataset.t !== "p" || !prev || !LISTS.has(prev.dataset.t)) return false;
     const at = caretOffset(b);   // 목록 바로 아래 보통 줄: 그 항목의 하위로 들어간다
@@ -706,7 +850,7 @@ const RoNote = (() => {
     const before = node.nodeValue.slice(0, sel.anchorOffset);
     for (const [re, tag] of INLINE) {
       const m = re.exec(before);
-      if (!m) continue;
+      if (!m || /^\s|\s$/.test(m[1]) || /https?:\/\/\S*$/i.test(before)) continue;
       const whole = m[0].slice(m[0].length - (m[1].length + (tag === "b" || tag === "s" ? 4 : 2)));
       const start = sel.anchorOffset - whole.length;
       const after = node.splitText(sel.anchorOffset);
@@ -723,106 +867,273 @@ const RoNote = (() => {
     return false;
   }
 
-  function boldFromHere() {   // 이어 칠 글의 굵게를 켜고 끈다. 브라우저의 '다음 글자 서식'은 한글 입력기가 따르지 않아 자리를 직접 만든다
+  // DOM을 바꾸는 동안 선택 방향과 글자 위치를 지킨다. 체크박스와 빈 글자는 세지 않는다.
+  function selection() {
+    const s = getSelection();
+    if (!s.rangeCount || !ed.contains(s.anchorNode) || !ed.contains(s.focusNode)) return null;
+    const r = s.getRangeAt(0), list = s.isCollapsed ? [curBlock()].filter(Boolean) : selected(r);
+    if (!list.length) return null;
+    const a = list[0], z = list.at(-1);
+    return { list, a, z, from: span(a, r)[0], to: span(z, r)[1], collapsed: s.isCollapsed,
+             back: !s.isCollapsed && s.anchorNode === r.endContainer && s.anchorOffset === r.endOffset };
+  }
+  function restore({ a, z, from, to, back }) {
+    const p = pointAt(a, from), q = pointAt(z, to);
+    if (back) getSelection().setBaseAndExtent(...q, ...p);
+    else getSelection().setBaseAndExtent(...p, ...q);
+  }
+  // cloneContents는 양 끝이 같은 서식 안이면 바깥 태그를 버린다. 줄 복제본에서 양옆을 잘라 낸다.
+  function sliceBlock(b, from, to) {
+    const copy = b.cloneNode(true);
+    copy._lang = b._lang;
+    copy._start = b._start;
+    if (to < textOf(b).length) portion(copy, to, textOf(b).length).deleteContents();
+    if (from) portion(copy, 0, from).deleteContents();
+    prune(copy);
+    return copy;
+  }
+  const marks = { b: "b,strong", i: "i,em", s: "s,del,strike", code: "code" };
+  function markFromHere(tag) {
     const sel = getSelection(), node = sel.anchorNode, at = sel.anchorOffset;
-    const b = (node.nodeType === 1 ? node : node.parentElement).closest("b, strong");
-    const spot = document.createTextNode(ZW), r = document.createRange();
+    const b = (node.nodeType === 1 ? node : node.parentElement).closest(marks[tag]);
+    const spot = textNode(ZW), r = document.createRange();
     if (b && ed.contains(b)) {
       r.setStart(node, at); r.setEnd(b, b.childNodes.length);
-      const rest = document.createElement("b");
+      const rest = document.createElement(tag);
       rest.append(r.extractContents());
       b.after(spot);
       if (rest.textContent.replace(/\u200B/g, "")) spot.after(rest);
       if (!b.textContent.replace(/\u200B/g, "")) b.remove();
     } else {
-      const bold = document.createElement("b");
-      bold.append(spot);
+      const mark = document.createElement(tag);
+      mark.append(spot);
       r.setStart(node, at);
-      r.insertNode(bold);
+      r.insertNode(mark);
     }
     sel.collapse(spot, 1);
   }
-  function toggleBold() {   // ⌘B: 고른 글을 굵게, 이미 굵으면 푼다. 고른 글이 없으면 이어 치는 글부터
-    const sel = getSelection();
-    if (!sel.rangeCount) return;
-    // 제목은 이미 굵고 코드는 글자 그대로라 건너뛴다
-    const picked = blocks().filter((b) => sel.getRangeAt(0).intersectsNode(b) && !["h1", "h2", "code", "hr"].includes(b.dataset.t));
-    if (!picked.length) return;
-    if (sel.isCollapsed) { boldFromHere(); return; }
-    if (picked.length === 1 && picked[0] === curBlock() && picked[0].contains(sel.focusNode)) { document.execCommand("bold"); return; }
-    const whole = sel.getRangeAt(0).cloneRange();
-    const parts = picked.map((b) => {   // 줄마다 나눠 처리해야 제목이 섞인 선택에서도 제목을 건드리지 않는다
-      const r = document.createRange();
-      r.selectNodeContents(b);
-      const chk = b.querySelector(":scope > .nb-check");
-      if (chk) r.setStartAfter(chk);
-      if (whole.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(whole.startContainer, whole.startOffset);
-      if (whole.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(whole.endContainer, whole.endOffset);
-      return r;
-    }).filter((r) => r.toString().trim());
-    const use = (r) => { sel.removeAllRanges(); sel.addRange(r); };
-    const on = parts.map((r) => { use(r); return document.queryCommandState("bold"); });
-    const want = !on.every(Boolean);   // 하나라도 안 굵으면 모두 굵게
-    parts.forEach((r, i) => { if (on[i] !== want) { use(r); document.execCommand("bold"); } });
-    const first = blocks().indexOf(picked[0]), last = blocks().indexOf(picked.at(-1));
-    const r = document.createRange();   // 고른 범위를 다시 보여 준다
-    r.setStart(parts.length ? parts[0].startContainer : blocks()[first], parts.length ? parts[0].startOffset : 0);
-    const end = parts.at(-1); if (end) r.setEnd(end.endContainer, end.endOffset); else r.setEnd(blocks()[last], blocks()[last].childNodes.length);
-    use(r);
+  function targets(s, tag) {
+    return s ? s.list.filter((b) => editable(b) && b.dataset.t !== "code" &&
+      !(tag === "b" && /^h[12]$/.test(b.dataset.t))) : [];
+  }
+  function codeTargets(s) {
+    return s ? s.list.filter(editable) : [];
+  }
+  function toggleCodeBlock(s, list) {
+    let nextA = s.a, nextZ = s.z, nextFrom = s.from, nextTo = s.to;
+    if (list.every((b) => b.dataset.t === "code")) {
+      for (const b of list) {
+        const lines = textOf(b).replace(/\u00A0/g, " ").split("\n");
+        const made = lines.map((line) => {
+          const p = makeBlock("p", "");
+          if (line) p.replaceChildren(textNode(line));
+          fill(p);
+          return p;
+        });
+        const locate = (off) => {
+          let left = off, li = 0;
+          while (li < lines.length - 1 && left > lines[li].length) { left -= lines[li].length + 1; li++; }
+          return [made[li], Math.min(left, lines[li].length)];
+        };
+        if (b === s.a) [nextA, nextFrom] = locate(s.from);
+        if (b === s.z) [nextZ, nextTo] = locate(s.to);
+        b.replaceWith(...made);
+      }
+    } else {
+      const runs = [];
+      for (const b of s.list) {
+        if (!editable(b)) continue;
+        if (!runs.length || runs.at(-1).at(-1).nextElementSibling !== b) runs.push([b]);
+        else runs.at(-1).push(b);
+      }
+      for (const run of runs) {
+        const parts = run.map((b) => textOf(b).replace(/\u00A0/g, " "));
+        const code = makeBlock("code", parts.join("\n"));
+        const srcCode = run.find((b) => b.dataset.t === "code");
+        const rawLang = srcCode ? (srcCode._md?.fence ? srcCode._md.fence[2] : srcCode._lang || "") : "";
+        const lang = rawLang.trim();
+        if (lang && !lang.includes("`")) code._lang = lang;
+        let acc = 0;
+        for (const [idx, b] of run.entries()) {
+          if (b === s.a) { nextA = code; nextFrom = acc + s.from; }
+          if (b === s.z) { nextZ = code; nextTo = acc + s.to; }
+          acc += parts[idx].length + 1;
+        }
+        run[0].replaceWith(code);
+        for (const b of run.slice(1)) b.remove();
+      }
+    }
+    restore({ a: nextA, z: nextZ, from: nextFrom, to: nextTo, back: s.back });
+  }
+  function marked(s, list, tag) {
+    if (s.collapsed) {
+      const n = getSelection().anchorNode;
+      return !!(n.nodeType === 3 ? n.parentElement : n).closest(marks[tag]);
+    }
+    let any = false;
+    for (const b of list) {
+      const [from, to] = span(b, getSelection().getRangeAt(0));
+      const part = sliceBlock(b, from, to);
+      if (textOf(part).trim()) any = true;
+      part.querySelectorAll(marks[tag]).forEach((m) => m.remove());
+      if (textOf(part).trim()) return false;
+    }
+    return any;
+  }
+  function toggleMark(tag) {
+    const s = selection(), list = targets(s, tag);
+    if (!list.length) return false;
+    if (s.collapsed) { markFromHere(tag); return true; }
+    const on = marked(s, list, tag);
+    for (const b of list) {
+      const from = b === s.a ? s.from : 0, to = b === s.z ? s.to : textOf(b).length;
+      if (from >= to) continue;
+      const middle = sliceBlock(b, from, to);
+      middle.querySelectorAll(marks[tag]).forEach((m) => m.replaceWith(...m.childNodes));
+      const mark = document.createElement(tag);
+      mark.append(...body(middle));
+      const left = sliceBlock(b, 0, from), right = sliceBlock(b, to, textOf(b).length);
+      body(b).forEach((n) => n.remove());
+      b.append(...body(left), ...(on ? [...mark.childNodes] : [mark]), ...body(right));
+      prune(b); fill(b);
+    }
+    restore(s);
+    return true;
+  }
+
+  let pendingFormat = null, toolbarSelection = null, updating = 0;
+  function returnToEditor() {
+    const savedRange = toolbarSelection || selection();
+    toolbarSelection = null;
+    if (savedRange && savedRange.list.every((b) => ed.contains(b))) {
+      if (document.activeElement !== ed) { ed.focus({ preventScroll: true }); restore(savedRange); }
+    } else focusEnd();
+  }
+  function format(kind) {
+    if (!["h1", "li", "todo", "quote", "code", "bold"].includes(kind)) return false;
+    if (locked) { openTake("take"); return false; }
+    if (!loaded) return false;
+    if (composing) { pendingFormat = kind; return true; }
+    returnToEditor();
+    const s = selection();
+    if (!s) return false;
+    if (kind === "code") {
+      const list = codeTargets(s);
+      if (!list.length) return false;
+      if (past[now]) past[now].at = where();
+      toggleCodeBlock(s, list);
+    } else {
+      const list = targets(s, kind === "bold" ? "b" : null);
+      if (!list.length) return false;
+      if (past[now]) past[now].at = where();
+      if (kind === "bold") {
+        if (!toggleMark("b")) return false;
+      } else {
+        const type = list.every((b) => b.dataset.t === kind) ? "p" : kind;
+        for (const b of list) if (b.dataset.t !== type) setType(b, type);
+        restore(s);
+      }
+    }
+    afterChange();
+    ed.dispatchEvent(new Event("noteformat"));
+    return true;
+  }
+  function updateToolbar() {
+    if (updating) return;
+    updating = requestAnimationFrame(() => {
+      updating = 0;
+      if (hints.contains(document.activeElement)) return;
+      const s = selection();
+      for (const button of buttons) {
+        const kind = button.dataset.f, bold = kind === "bold", code = kind === "code";
+        const list = code ? codeTargets(s) : targets(s, bold ? "b" : null);
+        button.setAttribute("aria-disabled", String(locked || (s ? !list.length : !loaded)));
+        button.setAttribute("aria-pressed", String(!!list.length &&
+          (bold ? marked(s, list, "b") : list.every((b) => b.dataset.t === kind))));
+      }
+    });
   }
   ed.addEventListener("keydown", (e) => {
+    if (locked || composing || e.isComposing || e.keyCode === 229) return;
     const b = curBlock();
     if (past[now] && b) past[now].at = where();   // 되돌리면 고치기 직전 자리로
     const cmd = e.metaKey || e.ctrlKey && !/Mac/.test(navigator.platform);
     if (cmd && !e.altKey && e.code === "KeyZ") { e.preventDefault(); travel(e.shiftKey ? 1 : -1); return; }
-    if (e.code === "KeyB" && cmd && !e.shiftKey && !e.altKey) {   // 한글 자판에서도 같은 키
-      e.preventDefault();
-      toggleBold();
-      afterChange();
-      return;
+    if (cmd && !e.altKey) {   // 자판 언어가 달라도 같은 물리 키를 쓴다
+      let tag;
+      if (e.shiftKey) { if (e.code === "KeyX") tag = "s"; }
+      else if (e.code === "KeyB") tag = "b";
+      else if (e.code === "KeyI") tag = "i";
+      else if (e.code === "KeyE") tag = "code";
+      if (tag) {
+        e.preventDefault();
+        if (toggleMark(tag)) afterChange();
+        return;
+      }
     }
     if (e.key === "Tab" && b && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      // 쓰다가 커서가 메모 밖으로 나가지 않게 한다. 키보드로 나가는 길은 목록 밖의 Shift+Tab(머리줄 버튼)과 Esc
-      if (e.shiftKey && !LISTS.has(b.dataset.t) && getSelection().isCollapsed) return;
+      // 쓰다가 커서가 메모 밖으로 나가지 않게 한다. 키보드로 나가는 길은 문단의 Shift+Tab(서식 버튼)과 Esc
+      if (e.shiftKey && !LISTS.has(b.dataset.t) && b.dataset.t !== "code") {
+        e.preventDefault();
+        buttons.find((button) => !button.tabIndex)?.focus();
+        return;
+      }
       e.preventDefault();
       if (tab(b, e.shiftKey)) afterChange();
       return;
     }
-    if (e.isComposing || e.keyCode === 229) return;   // 한글 조합 중에는 손대지 않는다
     if (!b) return;
     if (e.key !== " ") tidy(b);
+    if (!cmd && !e.ctrlKey && !e.shiftKey && !e.altKey && getSelection().isCollapsed &&
+        ["ArrowLeft", "ArrowRight", "ArrowDown", "Backspace", "Delete"].includes(e.key) && step(b, e.key)) {
+      e.preventDefault(); return;
+    }
     if (e.key === " " && !e.metaKey && !e.ctrlKey && !e.altKey && getSelection().isCollapsed) {
       if (shortcut(b)) { e.preventDefault(); afterChange(); }
       return;
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (e.metaKey) { const at = caretOffset(b), k = linksIn(b).find((x) => x.from <= at && at <= x.to); if (k) openLink(k.url); }   // 키보드로 링크 열기
-      else { enter(e.shiftKey); afterChange(); }
+      if (e.metaKey) {
+        const at = caretOffset(b), k = linksIn(b).find((x) => x.from <= at && at <= x.to);
+        if (k) openLink(k.url);
+        else if (b.dataset.t === "todo") { if (b.toggleAttribute("data-done")) habit("memo_todo_done"); afterChange(); }
+      } else { enter(e.shiftKey); afterChange(); }
       return;
     }
     if (e.key === "Backspace" && getSelection().isCollapsed && caretOffset(b) === 0) {
       const prev = b.previousElementSibling;
+      if (b.dataset.t === "code") { e.preventDefault(); takeCodeLine(b); afterChange(); return; }
       if (level(b)) { e.preventDefault(); shift(-1); afterChange(); return; }   // 하위 항목은 먼저 한 단 올라온다
       if (b.dataset.t !== "p") { e.preventDefault(); setType(b, "p"); fill(b); place(b, 0); afterChange(); return; }   // 노션처럼 서식만 먼저 푼다
       if (prev && prev.dataset.t === "hr") { e.preventDefault(); prev.remove(); afterChange(); return; }
       e.preventDefault();   // 브라우저 기본 동작은 블록 구조를 흐트러뜨린다
       if (!prev) return;    // 첫 줄 앞에서는 지울 것이 없다
       if (prev.dataset.t === "p" && !textOf(prev)) { prev.remove(); place(b, 0); }
+      else if (prev.dataset.t === "code") appendCode(prev, b);
       else merge(prev, b);
       afterChange();
     }
   });
   ed.addEventListener("beforeinput", (e) => {
     const type = e.inputType;
+    if (composing || e.isComposing || type === "deleteCompositionText") return;
     if (type === "historyUndo" || type === "historyRedo") { e.preventDefault(); travel(type === "historyUndo" ? -1 : 1); return; }
     if (type === "insertParagraph" || type === "insertLineBreak") {   // 받아쓰기처럼 키 없이 오는 줄바꿈
       e.preventDefault(); enter(type === "insertLineBreak"); afterChange(); return;
     }
     if (type.startsWith("delete")) {
+      if (type === "deleteByDrag") {
+        if (selection()?.list.length > 1 && deleteSelection()) { e.preventDefault(); afterChange(); }
+        return;
+      }
       if (deleteSelection()) { e.preventDefault(); afterChange(); return; }
       const b = curBlock(), next = b && b.nextElementSibling;
-      if (!/Forward$/.test(type) || !b || !getSelection().isCollapsed || caretOffset(b) !== textOf(b).length) return;
+      if (!b || !getSelection().isCollapsed) return;
+      if (!/Forward$/.test(type) || caretOffset(b) !== textOf(b).length) {
+        if (deleteTarget(b, e.getTargetRanges?.()[0])) { e.preventDefault(); afterChange(); }
+        return;
+      }
       e.preventDefault();   // 줄 끝에서 앞으로 지우기: 다음 줄을 끌어올린다
       if (b.dataset.t === "hr") {   // 구분선에 커서가 있으면 구분선만 지운다
         if (next) { b.remove(); place(next, 0); } else { setType(b, "p"); fill(b); place(b, 0); }
@@ -832,23 +1143,24 @@ const RoNote = (() => {
       if (!next) return;
       if (next.dataset.t === "hr") next.remove();
       else if (b.dataset.t === "p" && !textOf(b)) { b.remove(); place(next, 0); }
-      else if (b.dataset.t !== "code" && next.dataset.t !== "code") merge(b, next);
+      else if (b.dataset.t === "code") appendCode(b, next);
+      else if (next.dataset.t === "code") takeCodeLine(next, b);
+      else merge(b, next);
       afterChange();
-    } else if (type === "insertText" && !e.isComposing && deleteSelection()) {   // 여러 줄을 고르고 글자를 치면 그 자리를 대신한다
+    } else if (type === "insertText" && deleteSelection({ partial: false })) {   // 여러 줄을 고르고 글자를 치면 그 자리를 대신한다
       e.preventDefault();
       document.execCommand("insertText", false, e.data || "");
     }
   });
   function dropTrailingNewline(b) {
-    const texts = body(b).filter((n) => n.nodeType === 3);
-    const last = texts.filter((n) => n.nodeValue).at(-1);
-    if (last) last.nodeValue = last.nodeValue.replace(/\n$/, "");
+    b.textContent = textOf(b).replace(/\n[ \t\u00a0]*$/, "");
     fill(b);
   }
   ed.addEventListener("input", (e) => {
     if (!e.isComposing && e.inputType === "insertText") {
       const b = curBlock();
       const was = b && b.dataset.t;
+      if (b) tidy(b);
       if (b && /[ \u00A0]$/.test(e.data || "") && shortcut(b, true)) { afterChange(); return; }
       if (was !== "code" && /[*`~_]/.test(e.data || "") && inline()) { afterChange(); return; }
     }
@@ -856,9 +1168,14 @@ const RoNote = (() => {
   });
   // Mac 한글 입력기는 스페이스와 기호까지 조합으로 넣기도 한다(insertFromComposition, 실제 앱 실측 2026-12-15).
   // 그때는 input이 아니라 조합이 끝난 자리에서 "기호 + 스페이스"와 **굵게**를 알아본다
-  ed.addEventListener("compositionstart", () => { composing = true; if (deleteSelection()) afterChange(); });
+  ed.addEventListener("compositionstart", () => { composing = true; if (deleteSelection({ partial: false })) afterChange(); });
   ed.addEventListener("compositionend", (e) => {
     composing = false;
+    if (pendingFormat) {
+      const kind = pendingFormat;
+      pendingFormat = null;
+      setTimeout(() => format(kind), 0);
+    }
     const b = curBlock(), data = e.data || "";
     if (b && getSelection().isCollapsed) {
       if (/[ \u00A0]$/.test(data) && shortcut(b, true)) { afterChange(); return; }
@@ -867,9 +1184,17 @@ const RoNote = (() => {
     afterChange(true);
   });
   ed.addEventListener("mousedown", (e) => {   // 할 일 원: 누르면 끝냄 표시. 커서는 옮기지 않는다
+    const last = ed.lastElementChild;
+    if (e.target === ed && e.button === 0 && !locked && last && ["hr", "code"].includes(last.dataset.t)
+        && e.clientY > last.getBoundingClientRect().bottom) {
+      e.preventDefault();
+      if (!composing) belowLastBlock();
+      return;
+    }
     const chk = e.target.closest && e.target.closest(".nb-check");
     if (!chk) return;
     e.preventDefault();
+    if (locked) { openTake("take"); return; }
     if (past[now]) past[now].at = where() || past[now].at;
     if (chk.parentElement.toggleAttribute("data-done")) habit("memo_todo_done");
     afterChange();
@@ -915,19 +1240,115 @@ const RoNote = (() => {
     const k = linkAt(e);
     if (k) openLink(k.url);
   });
-  ed.addEventListener("paste", (e) => {   // 붙여 넣기는 글자만. 여러 줄이면 줄마다 블록으로 받는다
-    const text = e.clipboardData && e.clipboardData.getData("text/plain");
-    if (text == null) return;
+  const NOTE_CLIP = "application/x-ro-note";
+  function copy(e) {
+    const s = selection(), data = e.clipboardData;
+    if (!s || s.collapsed || !data) return;
+    const single = s.a === s.z && editable(s.a);
+    const wholeCode = single && s.a.dataset.t === "code" && !s.from &&
+      s.to === textOf(s.a).length && textOf(s.a).includes("\n");
+    const inline = single && !wholeCode;
+    const parts = s.list.map((b) => {
+      const from = b === s.a ? s.from : 0, to = b === s.z ? s.to : textOf(b).length;
+      const part = sliceBlock(b, from, to);
+      if (b._md) part._md = { ...b._md, prev: null };
+      if (part.dataset.t === "code" && (from || to < textOf(b).length)) setType(part, "p");
+      return part;
+    });
+    let room = 0;
+    parts.forEach((part, i) => {
+      setLevel(part, Math.min(level(part), room));
+      room = LISTS.has(part.dataset.t) ? level(part) + 1 : 0;
+      if (!i && part._md) part._md.blank = 0;
+      if (i && part._md && s.list[i]._md.prev === s.list[i - 1]) part._md.prev = parts[i - 1];
+    });
+    const plain = textOf(parts[0]).replace(/\u00A0/g, " ");
+    const md = (inline ? inlineMd(body(parts[0]), new Set()) : raw(parts).join("\n")).replace(/\u200B/g, "");
     e.preventDefault();
-    if (!deleteSelection() && !getSelection().isCollapsed) getSelection().deleteFromDocument();
+    data.setData("text/plain", single ? plain : md);
+    data.setData(NOTE_CLIP, JSON.stringify({ v: 1, inline, md }));
+    if (e.type === "cut" && !locked && ed.isContentEditable && deleteSelection()) afterChange();
+  }
+  document.addEventListener("copy", copy);
+  document.addEventListener("cut", copy);
+  function clip(data) {
+    try {
+      const value = JSON.parse(data.getData(NOTE_CLIP) || "null");
+      if (value?.v === 1 && typeof value.inline === "boolean" && typeof value.md === "string") return value;
+    } catch { /* 다른 프로그램이 넣은 형식은 일반 글로 읽는다 */ }
+    return null;
+  }
+  function pasteBlocks(b, added) {
+    const at = caretOffset(b), len = textOf(b).length, type = b.dataset.t;
+    const first = added[0], last = added.at(-1);
+    const joinStart = first.dataset.t === "p", joinEnd = last.dataset.t === "p";
+    const left = sliceBlock(b, 0, at), right = sliceBlock(b, at, len);
+    if (KEEP.has(type) && added.every((x) => x.dataset.t === "p")) {
+      for (const x of added) { setType(x, type); setLevel(x, level(b)); }
+      first.toggleAttribute("data-done", b.hasAttribute("data-done"));
+    }
+    if (joinStart) {
+      setType(first, type); setLevel(first, level(b));
+      first.toggleAttribute("data-done", b.hasAttribute("data-done"));
+      first._start = b._start;
+      first._md = b._md;
+      const nodes = body(first);
+      first.append(...body(left), ...nodes);
+    } else if (at) added.unshift(left);
+    const end = textOf(last).length;
+    if (joinEnd) last.append(...body(right));
+    else if (at < len) added.push(right);
+    for (const x of added) { prune(x); fill(x); }
+    b.replaceWith(...added);
+    if (editable(last)) place(last, end);
+    else if (last.nextElementSibling) place(last.nextElementSibling, 0);
+    else getSelection().collapse(ed, ed.children.length);
+  }
+  function insertData(data, dropRange = null) {
+    if (!data || locked || !ed.isContentEditable || composing) return;
+    const own = dropRange ? null : clip(data);
+    const plain = data.getData("text/plain").replace(/\r\n?/g, "\n").replace(/\u200B/g, "");
+    if (!plain && !own?.md) return;
+    if (dropRange) {
+      ed.focus({ preventScroll: true });
+      getSelection().collapse(dropRange.startContainer, dropRange.startOffset);
+    }
+    deleteSelection();
     const b = curBlock() || blocks().at(-1);
-    if (b.dataset.t === "code") { insertRaw(b, text.replace(/\r\n?/g, "\n")); afterChange(); return; }   // 코드 안에는 줄바꿈까지 그대로
-    const added = parse(text.replace(/\r?\n$/, ""));
-    if (added.length === 1 && (added[0].dataset.t === "p" || textOf(b) || b.dataset.t !== "p")) { document.execCommand("insertText", false, text.replace(/\r?\n$/, "")); return; }
-    if (b && !textOf(b) && b.dataset.t === "p") b.replaceWith(...added); else if (b) b.after(...added); else ed.append(...added);
-    const last = added.at(-1);
-    if (last) place(last, textOf(last).length);
+    if (b.dataset.t === "code") { insertRaw(b, plain); afterChange(); return; }
+    const n = getSelection().anchorNode, line = plain.replace(/\n$/, "");
+    const literal = line && !line.includes("\n") && (n?.nodeType === 3 ? n.parentElement : n)?.closest("code");
+    const text = own ? own.md.replace(/\u200B/g, "") : line;
+    const added = literal || own?.inline ? [] : parse(text);
+    const single = added.length === 1 && added[0], empty = !textOf(b);
+    if (single && empty && LISTS.has(b.dataset.t) && LISTS.has(single.dataset.t)) {
+      setLevel(single, level(b));
+      b.replaceWith(single); place(single, textOf(single).length);
+    } else if (literal || own?.inline || single && !text.includes("\n") && (single.dataset.t === "p" || !empty || b.dataset.t !== "p")) {
+      const at = caretOffset(b), nodes = literal ? [textNode(line)] : inlineNodes(text);
+      const frag = document.createDocumentFragment();
+      frag.append(...nodes);
+      const size = frag.textContent.replace(/\u200B/g, "").length;
+      getSelection().getRangeAt(0).insertNode(frag);
+      prune(b); fill(b); place(b, at + size); tidy(b);
+    } else if (added.length) pasteBlocks(b, added);
     afterChange();
+  }
+  ed.addEventListener("paste", (e) => {
+    e.preventDefault();
+    insertData(e.clipboardData);
+  });
+  let draggingInside = false;
+  ed.addEventListener("dragstart", () => { draggingInside = true; });
+  ed.addEventListener("dragend", () => { draggingInside = false; });
+  ed.addEventListener("dragover", (e) => {
+    if (!draggingInside) e.preventDefault();
+  });
+  ed.addEventListener("drop", (e) => {
+    if (draggingInside) return;
+    e.preventDefault();
+    const range = document.caretRangeFromPoint(e.clientX, e.clientY);
+    if (range && ed.contains(range.startContainer)) insertData(e.dataTransfer, range);
   });
 
   // ---------- 다음 할 일 한 줄 ----------
@@ -962,6 +1383,7 @@ const RoNote = (() => {
   nextLine.addEventListener("mousedown", (e) => e.preventDefault());   // 쓰던 자리의 커서를 지킨다
   nextLine.addEventListener("click", (e) => {
     e.stopPropagation();
+    if (locked) { openTake("take"); return; }
     if (leaving || !shown || !shown.isConnected) return;
     if (past[now]) past[now].at = where() || past[now].at;
     shown.setAttribute("data-done", "");
@@ -974,10 +1396,45 @@ const RoNote = (() => {
   // ---------- 저장 ----------
   // 치는 동안 0.15초마다 저장한다. 한 번에 하나씩만 보내고, 실패하면 될 때까지 다시 한다. 저장이 안 되는 동안에는 칩 자리에 알린다
   const state = document.getElementById("noteState"), hints = document.getElementById("noteHints");
+  const buttons = [...hints.querySelectorAll("[data-f]")];
+  function tabStop(active) {
+    for (const button of buttons) button.tabIndex = button === active ? 0 : -1;
+  }
+  tabStop(buttons[0]);
+  document.addEventListener("selectionchange", updateToolbar);
+  ed.addEventListener("blur", (e) => { toolbarSelection = hints.contains(e.relatedTarget) ? selection() : null; });
+  ed.addEventListener("focus", () => { toolbarSelection = null; });
+  hints.addEventListener("focusout", (e) => {
+    if (!hints.contains(e.relatedTarget)) toolbarSelection = null;
+  });
+  buttons.forEach((button, i) => {
+    button.addEventListener("mousedown", (e) => e.preventDefault());
+    button.addEventListener("click", (e) => { e.stopPropagation(); format(button.dataset.f); });
+    button.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();
+        if (!composing && !e.isComposing && !locked) returnToEditor();
+        return;
+      }
+      if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      const next = buttons[(i + (e.key === "ArrowLeft" ? -1 : 1) + buttons.length) % buttons.length];
+      tabStop(next); next.focus();
+    });
+  });
   const WHY = { link: "The note file is a link. ro can't open it.", read: "ro can't read the note file.", long: "The note is too long for ro.",
-                write: "Not saved yet. Trying again.", gone: "Not saved yet. Trying again." };
+                write: "Not saved yet. Trying again.", gone: "Not saved yet. Trying again.", trial: "Read-only. Take ro home to keep writing." };
   let rev = null, sending = false, reading = false, waiting = false, tries = 0, sentAt = -1e9, seat = null;
+  let locked = false;   // 21일째부터 데려가기 전까지(ro/trial.py). 읽고 복사하는 것은 그대로 된다
+  async function lock(on) {
+    if (on === locked) return;
+    locked = on;
+    if (on) { await flush(); ed.blur(); }   // 치던 글부터 저장한다(서버가 2분 봐준다)
+    ed.contentEditable = String(loaded && !locked);
+    tell("");
+  }
   function tell(why) {
+    why = why || (locked ? "trial" : "");
     state.textContent = why ? WHY[why] || WHY.gone : "";
     state.hidden = !why;
     hints.hidden = !!why;
@@ -1003,6 +1460,7 @@ const RoNote = (() => {
       return;
     }
     tell(r && r.why ? r.why : "gone");
+    if (r && r.why === "trial") return;   // 잠긴 뒤에는 다시 해도 같다
     timer = setTimeout(flush, Math.min(8000, 500 * 2 ** tries++));
   }
   function settled() { return loaded && !sending && serialize() === saved; }
@@ -1018,13 +1476,36 @@ const RoNote = (() => {
                             body: JSON.stringify({ op: "set", text, base: rev }) });
     } catch (e) { /* 마지막 시도라 더 할 수 있는 것이 없다 */ }
   }
+  function movedLine(before, after, i) {
+    const shift = after.length - before.length;
+    if (i + shift >= 0 && before.slice(i).every((v, j) => v === after[i + shift + j])) return i + shift;
+    if (before.slice(0, i + 1).every((v, j) => v === after[j])) return i;
+    let best = -1;
+    after.forEach((v, j) => {
+      if (v === before[i] && (best < 0 || Math.abs(j - i) < Math.abs(best - i))) best = j;
+    });
+    return best < 0 ? Math.min(i, after.length - 1) : best;
+  }
   function render(text) {
-    const at = where();
+    const focused = document.activeElement === ed, at = focused ? cursor() : seat;
+    const old = blocks(), last = old.at(-1);
     ed.replaceChildren(...parse(text).filter((b, i, all) => !(i === all.length - 1 && b.dataset.t === "p" && !textOf(b) && all.length > 1)));
     origin = { md: text, list: blocks() };
     saved = serialize();   // 열기만 했으면 저장할 것이 없다. 원문과 표기가 달라도 손대지 않는다
+    if (at) {
+      const all = origin.list, before = old.map(shape), after = all.map(shape);
+      // 새 글로 통째로 바뀌었을 때는 예전 글의 끝 빈칸을 옮기지 않는다.
+      if (at[0] === old.length - 1 && last.dataset.t === "p" && !textOf(last) &&
+          after.includes(before.at(-2)) && after.at(-1) !== before.at(-1)) {
+        temporaryParagraph();
+        seat = [all.length, 0];
+      } else {
+        const b = nearestEditable(all, movedLine(before, after, at[0]));
+        seat = b ? [all.indexOf(b), Math.min(at[1], textOf(b).length)] : null;
+      }
+    }
+    if (focused) focusEnd();
     afterChange();
-    if (document.activeElement === ed) { const b = at && blocks()[at[0]]; if (b) place(b, Math.min(at[1], textOf(b).length)); else focusEnd(); }
   }
   async function load() {   // 처음, 그리고 창을 열 때마다. 다른 앱에서 고쳤으면 새로 읽는다
     if (reading || sending || loaded && serialize() !== saved) return;   // 아직 못 보낸 글이 있으면 저장이 먼저다(그때 합쳐진다)
@@ -1041,7 +1522,7 @@ const RoNote = (() => {
     }
     if (r.same || loaded && serialize() !== saved) return;
     const first = !loaded;
-    ed.contentEditable = "true"; tell("");
+    ed.contentEditable = String(!locked); tell("");
     rev = r.rev;
     if (first) {   // 실수로 크게 지운 채 껐다 켰으면 ⌘Z로 지우기 전 글에 갈 수 있다. 그 밖에는 ⌘Z를 여러 번 눌러도 옛 글로 건너뛰지 않는다
       past.length = 0; now = -1;
@@ -1056,17 +1537,17 @@ const RoNote = (() => {
     const last = blocks().at(-1);
     waiting = !loaded;
     lookSoon();
-    if (!last || !loaded || !pane.classList.contains("active") || bubble.classList.contains("hidden")) return;
+    if (!last || !loaded || locked || !pane.classList.contains("active") || bubble.classList.contains("hidden")) return;
     ed.focus({ preventScroll: true });
     const b = seat && blocks()[seat[0]];
     if (b && seat[1] <= textOf(b).length) place(b, seat[1]); else place(last, textOf(last).length);
   }
-  ed.addEventListener("blur", () => { seat = where() || seat; flush(); });
+  ed.addEventListener("blur", () => { seat = cursor() || seat; flush(); });
   window.addEventListener("pagehide", leave);
   ed.append(makeBlock("p", ""));
   pane.classList.add("empty");
   load();
-  return { flush, focusEnd, serialize, parse, load, settled };
+  return { flush, focusEnd, serialize, parse, load, settled, lock, format };
 })();
 return RoNote;
 }

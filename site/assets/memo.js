@@ -8,7 +8,7 @@ const calm = matchMedia("(prefers-reduced-motion:reduce)").matches, SPRING = get
 const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) {} } };
 const KO = document.documentElement.lang === "ko";
 const KEY = "ro-home-note";
-const START = { en: "# I won’t bother you.\n\nI’m just a notepad and a tiny pet for your Mac.\n\n- [ ] <br>\n", ko: "# 귀찮게 안 할게.\n\nMac에서 쓰는 메모장이에요. 작은 펫도 같이 살아요.\n\n- [ ] <br>\n" };
+const START = { en: "# I won’t bother you.\n\n(For 7 days.)\n\nI’m just a notepad and a tiny pet for your Mac.\n\n- [ ] <br>\n", ko: "# 귀찮게 안 할게.\n\n(7일 동안은)\n\nMac에서 쓰는 메모장이에요. 작은 펫도 같이 살아요.\n\n- [ ] <br>\n" };
 const FIRST = KO ? START.ko : START.en;
 let ghost = false;   // the opening line is being typed for the visitor: nothing of it is saved
 async function apiPost(path, b) {
@@ -67,13 +67,16 @@ new MutationObserver((list) => {
 let ghostRun = 0;
 function skipGhost() { if (!ghost) return; ghostRun++; ghost = false; ed.classList.remove("ghost"); setNote(FIRST); }
 async function opening() {   // "# I won’t bother you." is there from the first frame; the space is pressed and it swells
-  const id = ++ghostRun, S = FIRST.split("\n\n"), raw = S[0].slice(2), line = S[1], live = () => id === ghostRun;
+  const id = ++ghostRun, S = FIRST.split("\n\n"), raw = S[0].slice(2), lines = S.slice(1, -1), live = () => id === ghostRun;
   ghost = true; ed.classList.add("ghost"); setNote("\\# " + raw);
   await wait(620); if (!live()) return;
   setNote("# " + raw); swell(ed.firstElementChild, .17); squash = -3;
   await wait(720);
-  for (let i = 1; i <= line.length; i++) { if (!live()) return; setNote("# " + raw + "\n\n" + line.slice(0, i)); await wait(line[i - 1] === " " ? 34 : 21); }
-  await wait(160); if (!live()) return;
+  let done = "# " + raw;
+  for (const line of lines) {   // 슬로건, 한 박자 쉬고 단서, 그다음 소개
+    for (let i = 1; i <= line.length; i++) { if (!live()) return; setNote(done + "\n\n" + line.slice(0, i)); await wait(line[i - 1] === " " ? 34 : 21); }
+    done += "\n\n" + line; await wait(line === lines.at(-1) ? 160 : 480); if (!live()) return;
+  }
   ghost = false; ed.classList.remove("ghost"); setNote(FIRST); swell(ed.lastElementChild);
 }
 /* type anywhere: the first letter already lands in the note */
@@ -85,14 +88,7 @@ addEventListener("keydown", (e) => {
   if (e.key.length === 1 && e.key !== " " || e.keyCode === 229) { skipGhost(); if (!noteOpen()) open(); RoNote.focusEnd(); }
 }, true);
 bubble.addEventListener("pointerdown", skipGhost);
-$$("#noteHints button").forEach((b) => b.onclick = () => {
-  RoNote.focusEnd();
-  if (bare(ed.lastElementChild)) ed.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-  const line = getSelection().anchorNode?.parentElement.closest(".nb") || ed.lastElementChild;
-  if (line.dataset.t !== "p") ed.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
-  for (const c of b.dataset.k.trim()) document.execCommand("insertText", false, c);
-  ed.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
-});
+ed.addEventListener("noteformat", () => { freshen(); pins(); });
 
 /* ---- pages of the little window ---- */
 const PANES = { notes: $("#paneNotes"), look: $("#paneLook"), ward: $("#paneWard") };
@@ -267,7 +263,7 @@ $("#secret").addEventListener("input", () => { typed = secretT = performance.now
 const folder = $("#folder"), overFolder = (px, py) => { const r = folder.getBoundingClientRect(); return px > r.left - 30 && px < r.right + 30 && py > r.top - 40 && py < r.bottom + 40; };
 function swallow() {
   ink(...mid(folder), 18, 150, 22); folder.animate([{ scale: ".8 1.2" }, { scale: "1.2 .8", offset: .3 }, { scale: "1" }], { duration: calm ? 0 : 700, easing: "ease-out" }); gone = performance.now() + 1500; spot = null;
-  $("#dragtip").textContent = KO ? "설치도 이렇게만 하면 돼요. 이제 결제창이 열려요." : "That’s all there is to installing it. Checkout opens next."; $("#dl").click();
+  $("#dragtip").textContent = KO ? "설치도 이렇게만 하면 돼요. 이제 파일을 받아요." : "That’s all there is to installing it. Your download starts now."; $("#dl").click();
 }
 
 /* ================= ro ================= */
