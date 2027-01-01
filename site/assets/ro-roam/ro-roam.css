@@ -78,6 +78,13 @@
 .rr-toggle:hover { color: var(--ink); }
 .rr-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
 
+/* 한국어 안내 문서에서 본문을 가리지 않고, 로고 옆 ro 글자는 홈 링크로 남긴다. */
+@media (max-width: 700px) {
+  .rr-live:lang(ko) .brand .ro-mark { position: absolute; left: 16px; visibility: hidden; width: 32px; }
+  .rr-live:lang(ko) .brand { margin-left: 44px; min-width: 44px; }
+  #rr-root:lang(ko) { --rw: 34px; }
+  .rr-body:lang(ko) { inset: 50% auto auto 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
+}
 @media print { #rr-root { display: none; } }
 @media (prefers-reduced-motion: reduce) { .rr-murmur { transition: none; } }
 .rr-toggle[hidden] { display: none; }
