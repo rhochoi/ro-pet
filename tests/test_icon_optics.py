@@ -133,7 +133,7 @@ class IconOpticsTest(unittest.TestCase):
         rects = [el for el in root.iter() if el.tag.endswith("rect")]
         eye_rects = [
             r for r in rects
-            if r.attrib.get("fill", "").upper() == "#1A1917"
+            if r.attrib.get("fill", "").upper() == "#000000"
             and float(r.attrib.get("width", "0")) < 200
         ]
         self.assertEqual(len(eye_rects), 2, "ro.svg에는 두 눈이 있어야 합니다")

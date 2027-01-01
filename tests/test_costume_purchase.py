@@ -194,7 +194,7 @@ class ThanksPageTest(unittest.TestCase):
 
     def test_thanks_page_tells_where_the_download_is(self):
         page = (ROOT / "site" / "thanks" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("Thank&nbsp;you.<br>ro&nbsp;is yours.", page)
+        self.assertIn("Thank&nbsp;you.<br><span>ro&nbsp;is yours.</span>", page)
         self.assertIn("customer portal", page)
         for name in ("Take ro home…", "I already bought ro"):   # 앱 0.12.0의 버튼 글자. 앱과 맞는지는 앱을 만드는 저장소의 시험이 본다
             self.assertIn(name, page)
