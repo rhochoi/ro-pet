@@ -22,12 +22,12 @@ except ImportError:  # 선택 의존성
     sync_playwright = None
 
 SITE = Path(__file__).resolve().parent.parent / "site"
-PAGES = ["index.html", "thanks/index.html",
-         "privacy/index.html", "terms/index.html", "refund/index.html"]
 # 홈은 영어(/)와 한국어(/ko/) 한 쪽씩이고 앱 저장소의 site-src/에서 굽는다(2027-01-01 개편). 돌아다니는 ro-roam은 홈·문서 밖 쪽에만 붙는다
 HOME_PAGES = ["index.html", "ko/index.html", "docs/index.html", "ko/docs/index.html"]
-ALL_PAGES = PAGES + HOME_PAGES[1:]
-ROAM_PAGES = [p for p in PAGES if p not in HOME_PAGES]
+POLICY_PAGES = ["privacy/index.html", "terms/index.html", "refund/index.html"]
+DETAIL_PAGES = POLICY_PAGES + ["thanks/index.html"]
+ROAM_PAGES = DETAIL_PAGES + ["ko/" + page for page in DETAIL_PAGES]
+ALL_PAGES = HOME_PAGES + ROAM_PAGES
 # 사이트 밖으로 거는 링크는 여기만(비공개 ro.bot 저장소 링크는 방문자에게 404, 기획서 '위험')
 BUY = "https://license.getropet.com/buy?plan=ro"
 DMG = "https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg"
@@ -77,12 +77,70 @@ class SiteStaticTest(unittest.TestCase):
                 self.assertTrue(target.exists(), f"{page}: {tag} {attr}={value!r}")
                 self.assertTrue(SITE.resolve() in target.parents or target.parent == SITE.resolve(), value)
 
+    def test_korean_navigation_and_language_switches(self):
+        # 언어 전환을 제외한 내부 링크는 한국어에 머문다. 동의 안내 등 본문 위치까지 확인한다.
+        for page in (p for p in ALL_PAGES if p.startswith("ko/")):
+            other = page.removeprefix("ko/")
+            for source, target in [(page, other), (other, page)]:
+                base = (SITE / source).parent
+                linked = set()
+                for tag, _, url in refs(source):
+                    if tag != "a" or url.startswith(("https:", "mailto:")):
+                        continue
+                    path, _, anchor = url.partition("#")
+                    dest = (base / path).resolve() if path else SITE / source
+                    if dest.is_dir():
+                        dest = dest / "index.html"
+                    if anchor:
+                        self.assertIn(f'id="{anchor}"', dest.read_text(encoding="utf-8"), (source, url))
+                    linked.add(dest.relative_to(SITE).as_posix())
+                self.assertIn(target, linked, source)
+                if source == page:
+                    self.assertEqual({q for q in linked if not q.startswith("ko/")}, {other}, page)
+                    self.assertTrue({"ko/" + p for p in POLICY_PAGES} <= linked, page)
+
+    def test_korean_policy_and_purchase_details(self):
+        for slug in ("terms", "privacy", "refund"):
+            html = (SITE / "ko" / slug / "index.html").read_text(encoding="utf-8")
+            en = _plain(f"{slug}/index.html")
+            date = re.search(r"Last updated (\d{4}-\d{2}-\d{2})", en)[1]
+            self.assertIn(f'datetime="{date}"', html)
+            self.assertIn(f"https://getropet.com/ko/{slug}/</loc>", (SITE / "sitemap.xml").read_text())
+        for slug, words in {
+            "terms": (PRICE, "20일", "21일째", "14일", "Mac 5대", "기존 메모"),
+            "privacy": ("보내도 돼", "보내지 마", "ro가 보내는 것", "내 답 지우기…", "일별 기록", "15초마다", "일주일", "Mac 5대"),
+            "refund": ("14일", "전액 환불", "Polar 고객 포털", "support@getropet.com", "겨울 세트", "~/.ro/notes.md"),
+            "thanks": ("데려가기…", "이미 샀어", "이메일", "Mac 5대"),
+        }.items():
+            text = _plain(f"ko/{slug}/index.html")
+            for word in words:
+                self.assertIn(word, text, slug)
+
+    def test_korean_font_and_site_copy(self):
+        font = SITE / "assets/fonts/ro-ko.woff2"
+        self.assertEqual(font.read_bytes()[:4], b"wOF2")
+        self.assertLess(font.stat().st_size, 160_000)   # 한글 전체 파일로 바뀌지 않게 한다
+        self.assertIn("SIL OPEN FONT LICENSE", (font.parent / "OFL.txt").read_text(encoding="utf-8"))
+        css = (SITE / "assets/ko.css").read_text(encoding="utf-8")
+        self.assertIn('url("fonts/ro-ko.woff2")', css)
+        self.assertNotRegex(css, r"https?:|@import")
+        for page in ALL_PAGES:
+            html = (SITE / page).read_text(encoding="utf-8")
+            ko = page.startswith("ko/")
+            self.assertEqual("assets/ko.css" in html, ko, page)
+            self.assertEqual("assets/fonts/ro-ko.woff2" in html, ko, page)
+            if ko:
+                self.assertNotRegex(_plain(page), r"당신|(?:습니다|합니다|됩니다|하십시오)[.!?]|다운로드하기|클릭하기", page)
+        self.assertIn("자동으로 결제하지 않아요", _plain("ko/terms/index.html"))
+        self.assertIn("만든 사람에게 보내기", _plain("ko/privacy/index.html"))
+        self.assertNotIn("Fonts come from your own device", _plain("privacy/index.html"))
+
     def test_no_external_resources_and_only_known_links(self):
         for page in ALL_PAGES:
             for tag, _attr, value in refs(page):
                 if tag == "link" and value.startswith("https://getropet.com/"):   # canonical·hreflang: 검색 엔진용 주소라 브라우저가 부르지 않는다
                     continue
-                if tag in ("script", "link", "img"):  # 방문자 IP가 다른 곳으로 가지 않는다(폰트·분석 없음)
+                if tag in ("script", "link", "img"):  # 글꼴을 포함해 페이지를 읽을 때 외부로 요청하지 않는다
                     self.assertFalse(value.startswith(("http:", "https:", "//")), f"{page}: {value}")
                 elif value.startswith(("http:", "https:")):
                     self.assertTrue(value.startswith(EXTERNAL_OK), f"{page}: {value}")
@@ -194,7 +252,7 @@ class SiteDesignTest(unittest.TestCase):
 
     def test_text_contrast_meets_wcag_aa(self):
         t = self.tokens()   # 홈의 색(live.css)은 앱을 만드는 저장소의 시험이 본다
-        for fg, bg in (("ink", "paper"), ("muted", "paper"), ("muted", "card"), ("muted", "soft"), ("paper", "ink")):
+        for fg, bg in (("ink", "paper"), ("reading", "paper"), ("reading", "soft"), ("muted", "paper"), ("muted", "card"), ("muted", "soft"), ("paper", "ink")):
             self.assertGreaterEqual(contrast(t[fg], t[bg]), 4.5, f"{fg} on {bg}")
 
     def test_nothing_on_the_site_looks_yellow(self):
@@ -267,8 +325,9 @@ class SiteRoamStaticTest(unittest.TestCase):
     def test_every_page_loads_ro_from_its_own_origin(self):
         for page in ROAM_PAGES:
             html = (SITE / page).read_text(encoding="utf-8")
-            self.assertIn('<script src="../assets/ro-roam/ro-roam.js"', html, page)
-            self.assertIn('href="../assets/ro-roam/ro-roam.css"', html, page)
+            up = "../" * page.count("/")
+            self.assertIn(f'<script src="{up}assets/ro-roam/ro-roam.js"', html, page)
+            self.assertIn(f'href="{up}assets/ro-roam/ro-roam.css"', html, page)
         for page in HOME_PAGES:   # 홈·문서에는 ro가 하나씩만 있다(ro-roam의 문답을 싣지 않는다)
             html = (SITE / page).read_text(encoding="utf-8")
             self.assertNotIn("ro-roam", html, page)
@@ -425,14 +484,17 @@ class SiteMatchesAppTest(unittest.TestCase):
 
     def test_home_is_the_one_built_in_the_app_repository(self):
         # 홈은 앱을 만드는 저장소의 site-src/에서 굽는다. 여기서는 옮긴 파일을 손으로 고치지 않았는지만 본다
-        for name, want in (("live.js", "98ec83c39b3ca2059e8fd7ee9df205d254d183050a0633e5bb85696c8f2c6004"),
-                           ("live.css", "1c8756a23751b4847cf26881283a801dc03baa90cff06dcf5e9ec92ff6ecb4ff")):
+        for name, want in (("live.js", "aedfe1ae422ed4cded57eb6fc6833525a9b9f5ba01d7b27fd09b6a2b50f1e2ac"),
+                           ("live.css", "fc7b14604f16b59e603f360f498f0ebbcab1c87e5a0dbf88686c843c774e4823")):
             self.assertEqual(hashlib.sha256((SITE / "assets" / name).read_bytes()).hexdigest(), want, name)
 
     def test_home_stays_light(self):
-        """첫 화면에 필요한 것은 압축해서 30KB 안쪽이다. React도, 안 쓰는 CSS도 내려보내지 않는다."""
+        """홈의 HTML·CSS·JS는 압축해서 30KB 안쪽이다. 한국어 글꼴의 크기는 따로 확인한다."""
         for page in ("index.html", "ko/index.html"):
-            self.assertLess(sum(len(gzip.compress((SITE / f).read_bytes())) for f in (page, "assets/live.css", "assets/live.js")), 30_000, page)
+            files = [page, "assets/live.css", "assets/live.js"]
+            if page.startswith("ko/"):
+                files.append("assets/ko.css")
+            self.assertLess(sum(len(gzip.compress((SITE / f).read_bytes())) for f in files), 30_000, page)
 
 
 class SiteInteractiveTest(unittest.TestCase):
@@ -475,7 +537,7 @@ final class NavDel: NSObject, WKNavigationDelegate {
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 let siteDir = URL(fileURLWithPath: CommandLine.arguments[1])
-let pages = ["index.html", "ko/index.html", "docs/index.html", "ko/docs/index.html", "pro/index.html", "thanks/index.html", "license/index.html", "privacy/index.html", "terms/index.html", "refund/index.html"]
+let pages = Array(CommandLine.arguments.dropFirst(2))
 let widths: [CGFloat] = [375, 1280]
 var failures: [String] = []
 
@@ -517,7 +579,7 @@ if failures.isEmpty {
     exit(1)
 }
 '''
-        r = subprocess.run(["swift", "-e", swift_code, str(SITE)], capture_output=True, text=True, timeout=45)
+        r = subprocess.run(["swift", "-e", swift_code, str(SITE), *ALL_PAGES], capture_output=True, text=True, timeout=45)
         self.assertEqual(r.returncode, 0, f"WebKit validation failed:\nstdout={r.stdout}\nstderr={r.stderr}")
         self.assertIn("WEBKIT_OK", r.stdout)
 
@@ -527,7 +589,7 @@ class SiteBrowserTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         handler = functools.partial(_QuietHandler, directory=str(SITE))
-        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        cls.httpd = _SiteServer(("127.0.0.1", 0), handler)
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
         cls.addClassCleanup(cls.httpd.server_close)
         cls.addClassCleanup(cls.httpd.shutdown)
@@ -547,7 +609,8 @@ class SiteBrowserTest(unittest.TestCase):
         return page, requests
 
     def test_no_horizontal_scroll_and_same_origin_only(self):
-        for path in ("", "ko/", "docs/", "ko/docs/", "thanks/", "privacy/", "terms/", "refund/"):
+        for file in ALL_PAGES:
+            path = file.removesuffix("index.html")
             for width in (375, 1280):
                 page, requests = self.open(path, width)
                 overflow = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
@@ -570,6 +633,104 @@ class SiteBrowserTest(unittest.TestCase):
         page.keyboard.press("Escape")
         self.assertTrue(page.is_hidden(".rr-panel"))
         self.assertTrue(all(u.startswith(self.base) for u in requests), requests)
+
+    def test_korean_policy_dialog_and_portal(self):
+        page, requests = self.open("ko/refund/", 320)
+        page.emulate_media(reduced_motion="reduce")
+        # 작은 화면의 ro가 글이나 환불 링크를 가리지 않는다. 눌러서 질문할 수도 있다.
+        ro_button = page.locator(".rr-body")
+        for at in (0, 320):
+            page.evaluate("y => scrollTo({top:y, behavior:'instant'})", at)
+            self.assertLessEqual(ro_button.bounding_box()["y"] + ro_button.bounding_box()["height"], 45)
+        self.assertEqual(page.get_attribute("[data-portal]", "href"), page.evaluate("RO_SITE.portal"))
+        self.assertTrue(page.is_visible("[data-portal]"))
+        for button in page.locator(".cta a").all():
+            # 이메일 주소의 줄바꿈 규칙이 신청 버튼의 글자를 왼쪽 위로 밀지 않는다.
+            offset = button.evaluate("""a => {
+                const r = document.createRange();
+                r.selectNodeContents(a);
+                const label = r.getBoundingClientRect(), box = a.getBoundingClientRect();
+                return Math.max(Math.abs(label.x + label.width/2 - box.x - box.width/2),
+                                Math.abs(label.y + label.height/2 - box.y - box.height/2));
+            }""")
+            self.assertLess(offset, 3)
+        ro_button.click()
+        page.get_by_role("button", name="내 정보도 보내?").click()
+        page.locator(".rr-links a").first.click()
+        page.wait_for_url(self.base + "ko/privacy/#consent")
+        page.keyboard.press("Alt+r")
+        page.fill("#rr-q", "환불은 어떻게 신청하나요?")
+        page.keyboard.press("Enter")
+        page.wait_for_function("document.querySelector('.rr-say').textContent.includes('14일')")
+        self.assertEqual(page.locator(".rr-links a").first.evaluate("a => a.href"), self.base + "ko/refund/")
+        page.keyboard.press("Escape")
+        self.assertTrue(page.is_hidden(".rr-panel"))
+        page.locator(".brand").click(timeout=3000)  # 질문 버튼과 홈 링크는 별개의 터치 영역이다
+        page.wait_for_url(self.base + "ko/")
+        self.assertTrue(all(u.startswith(self.base) for u in requests), requests)
+
+    def test_korean_headings_and_body_use_local_font(self):
+        for file in (name for name in ALL_PAGES if name.startswith("ko/")):
+            page, requests = self.open(file.removesuffix("index.html"), 390)
+            styles = page.evaluate("""async () => {
+                await document.fonts.ready;
+                const title = getComputedStyle(document.querySelector("h1"));
+                const copy = getComputedStyle(document.querySelector(".hero-words > span, p.lede"));
+                return [Array.from(document.fonts).some(f => f.family.includes("ro Korean") && f.status === "loaded"),
+                        title.fontFamily, copy.fontFamily, Number(title.fontWeight), Number(copy.fontWeight),
+                        parseFloat(copy.lineHeight) / parseFloat(copy.fontSize)];
+            }""")
+            self.assertTrue(styles[0], file)
+            self.assertTrue(all("ro Korean" in s.split(",")[0] for s in styles[1:3]), file)
+            self.assertGreaterEqual(styles[3] - styles[4], 200, file)
+            self.assertGreaterEqual(styles[5], 1.5, file)
+            self.assertEqual([u for u in requests if u.endswith(".woff2")], [self.base + "assets/fonts/ro-ko.woff2"])
+
+    def test_korean_letter_fits_short_phone_even_without_the_font(self):
+        for fallback in (False, True):
+            ctx = self.browser.new_context(viewport={"width": 320, "height": 640}, has_touch=True,
+                                           is_mobile=True, reduced_motion="reduce")
+            self.addCleanup(ctx.close)
+            page = ctx.new_page()
+            if fallback:
+                page.route("**/*.woff2", lambda route: route.abort())
+            page.goto(self.base + "ko/")
+            page.evaluate("document.fonts.ready")
+            letter = page.locator(".letter-page")
+            self.assertIn(_copy("ko/index.html")["letter"][-1], letter.inner_text())
+            self.assertLessEqual(letter.evaluate("e => e.scrollHeight - e.clientHeight"), 1, fallback)
+            card = page.locator(".letter").bounding_box()
+            self.assertLessEqual(card["y"] + card["height"], page.locator(".desk .ro").bounding_box()["y"])
+
+    def test_korean_menu_labels_stay_with_their_particles(self):
+        page, _ = self.open("ko/terms/", 320)
+        page.evaluate("document.fonts.ready")
+        label = page.get_by_text("쉴 때 말 걸기", exact=False)
+        self.assertTrue(label.evaluate("""el => {
+            const t = el.firstChild, end = t.textContent.indexOf("걸기’") + 3;
+            const next = t.textContent.indexOf("를", end);
+            const range = document.createRange();
+            range.setStart(t, end - 1);
+            range.setEnd(t, next + 1);
+            return range.getClientRects().length === 1;
+        }"""))
+
+    def test_korean_copy_wraps_without_forced_line_breaks(self):
+        page, _ = self.open("ko/", 320)
+        month = _copy("ko/index.html")["month"]
+        for width in (320, 390, 640, 768, 1280):
+            page.set_viewport_size({"width": width, "height": 844})
+            for day, *_ in month:
+                page.eval_on_selector(".month-days input", "(r,d) => { r.value = d; r.dispatchEvent(new Event('input')); }", day)
+                failures = page.evaluate("""() => {
+                  const clipped = [...document.querySelectorAll('.menubar, .hero-words, .two, .month-line, .month-fact, .more a')]
+                    .filter(e => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > innerWidth + 1)
+                    .map(e => e.textContent);
+                  const line = getComputedStyle(document.querySelector('.month-line'));
+                  if (line.whiteSpace !== 'normal' || line.wordBreak !== 'keep-all') clipped.push('trial quote');
+                  return clipped;
+                }""")
+                self.assertFalse(failures, (width, day, failures))
 
     def test_ro_rests_and_reduced_motion_keeps_it_home(self):
         page, _ = self.open("privacy/", 1280)
@@ -830,7 +991,7 @@ class SiteBrowserTest(unittest.TestCase):
         tap = phone.new_page()
         tap.goto(self.base + "ko/")
         tap.wait_for_selector("[data-scene=hero] .ro", state="attached")
-        self.assertEqual(tap.inner_text("#dl"), "Mac에서 받을 링크 복사")                    # 폰: 받기 대신 Mac에서 열 주소 복사
+        self.assertEqual(tap.inner_text("#dl"), "Mac에서 열 링크 복사")                    # 폰: 받기 대신 Mac에서 열 주소 복사
         self.assertEqual(tap.locator(f"a[href='{DMG}']").count(), 0)
         tap.tap("#dl")
         tap.wait_for_function("RO_FUNNEL.events().some((e) => e.event === 'link_copy')")
@@ -852,6 +1013,11 @@ class SiteBrowserTest(unittest.TestCase):
             self.assertTrue(page.is_visible("#dl"))
             self.assertEqual(page.get_attribute("#dl", "href"), DMG)
             self.assertEqual(page.text_content(".slogan").split(), slogan.split())
+
+
+class _SiteServer(http.server.ThreadingHTTPServer):
+    # 한글 글꼴과 스타일, 스크립트를 동시에 요청해도 로컬 서버가 연결을 끊지 않게 한다.
+    request_queue_size = 32
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):

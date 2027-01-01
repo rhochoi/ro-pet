@@ -9,6 +9,8 @@
 
   const doc = document, root = doc.documentElement;
   const script = doc.currentScript || [...doc.scripts].find((s) => /ro-roam\.js/.test(s.src)) || {};
+  const KO = root.lang === "ko";
+  const askLabel = KO ? "ro에게 물어보기" : "Ask ro about this site";
   const BASE = (script.dataset && script.dataset.root) || "";          // "" on /, "../" one folder down
   const PAGE = (script.dataset && script.dataset.page) || "doc";        // home | doc
   const $ = (s, r = doc) => r.querySelector(s);
@@ -66,7 +68,7 @@
   const body = doc.createElement("button");
   body.type = "button";
   body.className = "rr-body";
-  body.setAttribute("aria-label", "ro. Press to ask me about this site.");
+  body.setAttribute("aria-label", KO ? askLabel : "ro. Press to ask me about this site.");
   body.setAttribute("aria-haspopup", "dialog");
   body.setAttribute("aria-expanded", "false");
   body.setAttribute("aria-keyshortcuts", "Alt+R");
@@ -81,14 +83,14 @@
   panel.className = "rr-panel";
   panel.hidden = true;
   panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-label", "Ask ro");
+  panel.setAttribute("aria-label", KO ? askLabel : "Ask ro");
   panel.innerHTML =
     '<p class="rr-say" aria-hidden="true"></p><p class="rr-sr" aria-live="polite"></p>' +
     '<div class="rr-chips"></div><div class="rr-links"></div>' +
-    '<form class="rr-ask" autocomplete="off"><label class="rr-sr" for="rr-q">Ask ro about this site</label>' +
-    '<input id="rr-q" name="q" type="text" maxlength="120" placeholder="Ask ro about this site" enterkeyhint="send">' +
-    '<button type="submit" aria-label="Ask">↵</button></form>' +
-    '<div class="rr-foot"><button type="button" data-rr="rest">Let ro rest</button><span>⌥R · esc</span></div>';
+    '<form class="rr-ask" autocomplete="off"><label class="rr-sr" for="rr-q">' + askLabel + '</label>' +
+    '<input id="rr-q" name="q" type="text" maxlength="120" placeholder="' + askLabel + '" enterkeyhint="send">' +
+    '<button type="submit" aria-label="' + (KO ? "물어보기" : "Ask") + '">↵</button></form>' +
+    '<div class="rr-foot"><button type="button" data-rr="rest"></button><span>⌥R · esc</span></div>';
   const sayEl = $(".rr-say", panel), liveEl = $(".rr-sr", panel), chipsEl = $(".rr-chips", panel), linksEl = $(".rr-links", panel);
   const form = $("form", panel), input = $("input", panel), restBtn = $('[data-rr="rest"]', panel);
   root$.append(ro, murmur, panel);
@@ -96,6 +98,9 @@
   /* ---------- state ---------- */
   let W = 64, H = 56, vw = 1280, vh = 800;
   const FLOOR = 10;
+  // 좁은 안내 페이지에서는 본문과 링크를 가리지 않도록 상단 로고 자리에 앉는다.
+  const logo = KO && $(".top .brand .ro-mark");
+  const inHeader = () => logo && vw <= 700;
   const saved = store.get();
   let rest = !!saved.rest;
   let st = "idle";                      // idle | walk | crouch | hop | fall | drag
@@ -124,6 +129,10 @@
 
   /* ---------- surfaces ---------- */
   function surf(p, t) {
+    if (inHeader()) {
+      const r = logo.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 + H * (PIVOT_Y - 0.5), s: 1, ok: true, w: 0 };
+    }
     if (p.kind === "floor") return { x: t * vw, y: vh - FLOOR, s: 1, ok: true, w: vw };
     const r = p.el.getBoundingClientRect();
     if (p.kind === "home") return { x: r.left + r.width / 2, y: r.bottom, s: r.width / (ART * W), ok: r.width > 0 && r.bottom > H * 0.6 && r.top < vh - 40, w: r.width };
@@ -195,7 +204,7 @@
   }
 
   function think() {
-    if (rest || reduced || open || hovering || asleep || st !== "idle" || drag) return;
+    if (rest || reduced || open || hovering || asleep || st !== "idle" || drag || inHeader()) return;
     timer = rand(2.4, 6);
     const r = Math.random(), c = candidates(true);
     const f = surf(perch, tt);
@@ -362,7 +371,7 @@
     murmur.classList.toggle("is-on", mon && !open);
     if (mon && !open) {
       const mw = murmur.offsetWidth;
-      murmur.style.transform = `translate(${clamp(x - mw / 2, 8, vw - mw - 8).toFixed(1)}px, ${Math.max(6, y - roH - 34).toFixed(1)}px)`;
+      murmur.style.transform = `translate(${clamp(x - mw / 2, 8, vw - mw - 8).toFixed(1)}px, ${(inHeader() ? y + 10 : Math.max(6, y - roH - 34)).toFixed(1)}px)`;
     }
   }
 
@@ -378,9 +387,13 @@
   function kick() { if (!raf && !doc.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); } }
 
   /* ---------- murmurs (reactions only) ---------- */
+  const koMurmurs = {
+    "thanks.": "고마워요.", "good view.": "잘 보여요.", "mm.": "음.", "ro.": "저예요.", "that’s nice.": "좋아요.",
+    "oh. hi.": "아, 오셨네요.", "oh.": "오.", "home.": "다 왔어요.", "hi.": "안녕하세요!", "mm?": "네?", "whoa.": "우와.",
+  };
   function murmurSay(text, ms) {
     if (open || now - lastMurmur < 0.8) return;
-    lastMurmur = now; murmur.textContent = text; murmurTill = now + (ms || 1700) / 1000; kick();
+    lastMurmur = now; murmur.textContent = KO ? (koMurmurs[text] || text) : text; murmurTill = now + (ms || 1700) / 1000; kick();
   }
   function wake(msg) {
     lastActive = now;
@@ -390,7 +403,28 @@
   /* ---------- talking ---------- */
   const GITHUB = "https://github.com/rhochoi/ro-pet/releases";
   const L = (label, href) => ({ label, href });
-  const INTENTS = [
+  const koTopics = ["환불받고 싶어", "내 정보도 보내?", "얼마야?", "이미 샀어"];
+  const INTENTS = KO ? [
+    { re: /환불|구매 취소|결제 취소|refund|money back/, say: "결제 후 14일 안에 신청하면 전액 돌려드려요. Polar 고객 포털과 이메일 중 편한 쪽을 골라 주세요.", links: [L("환불 신청 방법", "refund/")] },
+    { re: /쿠키|추적|방문 기록|cookie|track/, say: "이 사이트는 쿠키를 쓰지 않아요. 방문 횟수는 하루 합계만 남겨요. 메모에 쓴 글은 보내지 않아요.", links: [L("웹사이트에 남는 정보", "privacy/#site")] },
+    { re: /개인|동의|철회|보내|전송|기록|수집|privacy|data/, say: "메모는 내 Mac에만 남아요. 답변과 앱 사용 횟수는 동의할 때만 보내요. ‘설정 → ro가 보내는 것’에서 언제든 끌 수 있어요.", links: [L("동의와 철회 방법", "privacy/#consent"), L("보내는 정보", "privacy/#sharing")] },
+    { re: /등록|구매한|이미 샀|결제했|복원|다른 맥|맥을 바|새 맥|기기|몇 대|몇대|이메일|email|order|devices/, say: "앱에서 결제했다면 따로 등록할 필요가 없어요. 웹에서 샀거나 Mac을 바꿨다면 ‘데려가기…’ → ‘이미 샀어’를 누르고 결제할 때 쓴 이메일 주소를 입력해 주세요.", links: [L("구매한 ro 사용하기", "thanks/")] },
+    { re: /약관|얼마|가격|비용|결제|구매|구독|유료|price|cost|how much|buy|pay|terms|pro\b/, say: "20일 동안 무료로 써 보세요. $9.99로 한 번 구매하면 내 Mac 5대까지 쓸 수 있어요. 지역에 따라 세금이 더 붙을 수 있어요.", links: [L("이용약관", "terms/")], chips: ["체험이 끝나면?", "환불받고 싶어"] },
+    { re: /무료|체험|잠기|제한|20일|21일|trial|free/, say: "20일이 지나도 자동으로 결제하지 않아요. 21일째부터 메모 쓰기와 꾸미기 등이 잠겨요. 써 둔 메모는 계속 읽고 복사할 수 있어요.", links: [L("날짜별 안내", "docs/#home")] },
+    { re: /설치|다운로드|받기|맥|인텔|윈도|mac|intel|windows|download|install/, say: "macOS 13 이상을 설치한 Apple Silicon Mac에서 쓸 수 있어요.", links: [L("설치 방법", "docs/#install")] },
+    { re: /오프라인|인터넷|offline|wi-?fi/, say: "인터넷 없이도 메모할 수 있어요. 새 버전과 구매 내역을 확인하거나 답변, 사용 기록, 기능 제안을 보낼 때는 인터넷이 필요해요.", links: [L("개인정보 처리방침", "privacy/")] },
+    { re: /문의|고객|오류|문제|연락|도움|help|support|contact/, say: "support@getropet.com으로 어떤 점이 불편했는지 알려 주세요.", links: [L("문의처", "privacy/#contact")] },
+    { re: /옷장|코스튬|옷 입|모자|목도리|루돌프|wardrobe|costume/, say: "Mac에서 저를 우클릭하고 ‘옷장…’을 열어 보세요. 산타 모자와 목도리, 루돌프 옷이 있어요.", links: [L("꾸미는 법", "docs/#controls")] },
+    { re: /메모|사용법|기능|뭐 해|뭐야|누구|^ro$|note|feature|what can|what are/, say: "Mac에서 저를 톡 누르면 메모장이 열려요. 설정을 바꾸고 싶을 땐 우클릭해 보세요.", links: [L("사용법", "docs/")] },
+    { re: /업데이트|새 버전|release|github/, links: [L("업데이트 소식(영어)", GITHUB)], say: "새 버전 소식은 GitHub에서 볼 수 있어요." },
+    { re: /쓰다듬|쓰담|pet you/, act: "pet", say: "마우스로 살살 쓰다듬어 주세요. 휴대폰이라면 꾹 눌러 보세요." },
+    { re: /쉬어|가만히|멈춰|그만|rest|stop/, act: "rest", say: "여기서 쉴게요." },
+    { re: /일어나|깨워|걸어|wake|walk/, act: "wake", say: "다시 걸을게요." },
+    { re: /처음|홈|home/, links: [L("홈으로", "")], say: "홈에서 저를 눌러 보세요. 메모장이 열려요." },
+    { re: /뛰어|점프|춤|jump|dance/, act: "hop", say: "폴짝!" },
+    { re: /잘 가|닫아|bye/, act: "close", say: "또 봐요." },
+    { re: /안녕|반가|고마|귀여|hello|hi|thank/, say: "반가워요! 뭐가 궁금하세요?", chips: koTopics },
+  ] : [
     { re: /can i (pet|pat|stroke|hug|cuddle)|\b(pet|pat|stroke|cuddle|hug|scratch) (you|ro|me)\b/, act: "pet", x: "relief", say: "Yes. Gently. Move your cursor back and forth over me, or hold a finger on me.", chips: ["What are you?", "How much are you?"] },
     { re: /what can i do|how do i (use|play)|interact|play with (you|ro)|\btricks?\b/, x: "find", say: "Poke me to ask a question. Pick me up and put me down somewhere nice. Pet me, if you're gentle. Or just read; I'll keep walking.", chips: ["Can I pet you?", "What are you?"] },
     { re: /costume|santa|scarf|rudolph|\bhat\b|wardrobe|dress|outfit/, x: "find",
@@ -406,7 +440,7 @@
     { re: /offline|wi-?fi|without internet/, x: "relief", links: [L("Read the privacy page", "privacy/")],
       say: "Yes. I live on your Mac. I go online to check for updates, to check your purchase when you take me home, and to send your answers and daily counts if you said I may.", chips: ["Is my data safe?"] },
     { re: /privacy|private|safe|secure|data|track|cookie|analytic|spy|upload|cloud|internet|network|local|secret/, x: "relief", links: [L("Read the privacy page", "privacy/")],
-      say: "Your files stay on your Mac. I never see what you type or what is on your screen. This site sets no cookies, runs no analytics and talks to no other site. The only thing I remember is where I was standing, and only until you close this tab.", chips: ["Does it work offline?", "What can you do?"] },
+      say: "Your files stay on your Mac. I never see what you type or what is on your screen. This site counts visits and actions without cookies. It remembers my position and rest setting until you close the tab.", chips: ["Does it work offline?", "What can you do?"] },
     { re: /\btrial\b|\b20 days\b|\block(ed|s)?\b/, x: "uneasy", links: [L("Read the terms", "terms/")],
       say: "Everything is free for 20 days. From day 8 I ask you to take me home. After day 20 your note goes read-only until you do.", chips: ["How much are you?", "Can I get a refund?"] },
     { re: /refund|cancel|money back|unsubscribe|guarantee/, x: "relief", links: [L("Refund policy", "refund/")],
@@ -427,15 +461,15 @@
     { re: /\b(bye|goodbye|see ya|see you|later|cya)\b/, act: "close", x: "relief", say: "Bye. I'll be around." },
     { re: /what (are|is) (you|ro|this)|who (are|is) (you|ro)|about (you|ro)|^ro\??$|tell me about|what do you do|what does ro do/, x: "relief", at: { home: "@home" }, go: L("Meet me on the front page", ""),
       say: "I'm ro. I live on your Mac, wander your desktop, notice what you're doing, and keep quiet. Right now I'm doing the same thing on this page.", chips: ["How much are you?", "What can you do?"] },
-    { re: /[ㄱ-힝]/, x: "relief", say: "안녕하세요. 이 사이트에서는 영어로만 말해요. 앱 안에서는 한국어로도 이야기할 수 있어요.", chips: ["What are you?"] },
+    { re: /[ㄱ-힝]/, x: "relief", say: "한국어 페이지로 가면 제가 한국어로 답해요.", links: [L("한국어로 보기", $('a[hreflang="ko"]')?.href || "ko/")] },
   ];
-  const FALLBACK = { x: "sulk", say: "I only know what's written on this site, and I'd rather not guess. Try asking about the price, privacy, or the download.", chips: ["How much are you?", "Is my data safe?", "Where do I download?"] };
-  const FIRST = { say: "Ask me about this site. I only know what's written here.", chips: ["What are you?", "How much are you?", "Is my data safe?", "Can I pet you?"] };
+  const FALLBACK = KO ? { say: "그건 아직 잘 모르겠어요. 아래 내용은 바로 알려 드릴 수 있어요.", chips: koTopics } : { x: "sulk", say: "I only know what's written on this site, and I'd rather not guess. Try asking about the price, privacy, or the download.", chips: ["How much are you?", "Is my data safe?", "Where do I download?"] };
+  const FIRST = KO ? { say: "ro에 대해 뭐가 궁금하세요?", chips: koTopics } : { say: "Ask me about this site. I only know what's written here.", chips: ["What are you?", "How much are you?", "Is my data safe?", "Can I pet you?"] };
 
   let typing = 0;
   function say(res) {
     clearInterval(typing);
-    const text = res.say || "";
+    const text = (res.say || "").replace(/’(?=[가-힣])/g, "’\u2060");
     liveEl.textContent = text; chipsEl.textContent = ""; linksEl.textContent = ""; sayEl.textContent = "";
     const finish = () => {
       sayEl.textContent = text;
@@ -518,7 +552,7 @@
   function leaveTo(href) {
     closePanel();
     const sv = store.get(); sv.enter = "left"; store.set(sv);
-    if (reduced) { location.href = href; return; }
+    if (reduced || inHeader()) { location.href = href; return; }
     if (perch.kind !== "floor") { perch = { kind: "floor" }; tt = clamp(x / vw, 0.04, 0.96); st = "fall"; vy = 0; }
     walkTo_(1.15, 150);
     setTimeout(() => { location.href = href; }, 900);
@@ -526,12 +560,13 @@
 
   /* ---------- rest ---------- */
   const footBtn = doc.createElement("button");
-  footBtn.type = "button"; footBtn.className = "rr-toggle"; footBtn.setAttribute("aria-pressed", "false");
+  footBtn.type = "button"; footBtn.className = "rr-toggle"; footBtn.setAttribute("aria-pressed", String(rest));
+  const restLabel = () => KO ? (rest ? "ro 깨우기" : "ro 쉬게 하기") : (rest ? "Wake ro" : "Let ro rest");
   function setRest(v) {
     rest = !!v; const sv = store.get(); sv.rest = rest; store.set(sv);
-    restBtn.textContent = rest ? "Wake ro" : "Let ro rest";
-    footBtn.textContent = rest ? "Wake ro" : "Let ro rest"; footBtn.setAttribute("aria-pressed", String(rest));
-    if (rest) {
+    restBtn.textContent = restLabel();
+    footBtn.textContent = restLabel(); footBtn.setAttribute("aria-pressed", String(rest));
+    if (rest && !inHeader()) {
       if (homeEl && PAGE === "home") goHome(); else if (perch.kind !== "floor" || st !== "idle") hop({ kind: "floor" }, (vw - 50) / vw); else walkTo_((vw - 50) / vw, 80);
     } else { timer = 0.4; }
     kick();
@@ -570,6 +605,7 @@
       if (stage) stage.classList.remove("is-drop");
       overStage = false;
       if (toHome) { hop({ kind: "home", el: homeEl }, 0.5, () => { timer = 25; murmurSay("home."); }, true); return; }
+      if (inHeader()) { hop({ kind: "floor" }, tt, null, true); return; }
       const c = candidates(false).filter((c) => x > c.r.left + 10 && x < c.r.right - 10 && c.r.top >= y - 10 && c.r.top - y < 700).sort((a, b) => a.r.top - b.r.top)[0];
       if (c) { perch = c.p; tt = clamp((x - c.r.left) / c.r.width, 0.04, 0.96); } else { perch = { kind: "floor" }; tt = clamp(x / vw, 0.04, 0.96); }
       st = "fall"; vy = 0; sq = -0.4; kick();
@@ -629,8 +665,8 @@
       stage.addEventListener("pointerleave", () => { stageHover = false; });
     }
     const foot = $("footer.foot nav");
-    if (foot) { footBtn.textContent = rest ? "Wake ro" : "Let ro rest"; footBtn.hidden = reduced; footBtn.addEventListener("click", () => setRest(!rest)); foot.append(footBtn); }
-    restBtn.textContent = rest ? "Wake ro" : "Let ro rest";
+    if (foot) { footBtn.textContent = restLabel(); footBtn.hidden = reduced; footBtn.addEventListener("click", () => setRest(!rest)); foot.append(footBtn); }
+    restBtn.textContent = restLabel();
     doc.body.append(root$);
     measure();
     root.classList.add("rr-live");
@@ -647,9 +683,8 @@
       perch = { kind: "floor" }; tt = to; if (rest || reduced) { tt = (vw - 50) / vw; }
       const f = surf(perch, tt); x = f.x; y = f.y; s = 1;
       if (PAGE === "home") { away = true; stage && stage.classList.add("is-away"); }
-      if (!rest && !reduced) { tt = fromLink ? -70 / vw : (vw + 70) / vw; walkTo = to; walkSpeed = 110; dir = fromLink ? 1 : -1; st = "walk"; }
+      if (!rest && !reduced && !inHeader()) { tt = fromLink ? -70 / vw : (vw + 70) / vw; walkTo = to; walkSpeed = 110; dir = fromLink ? 1 : -1; st = "walk"; }
     }
-    restBtn.textContent = rest ? "Wake ro" : "Let ro rest";
     render(0);                       // draw ro where it stands right away, even if the first frame is late
     kick();
   }

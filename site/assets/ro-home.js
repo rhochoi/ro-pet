@@ -9,7 +9,7 @@
   const doc = document, W = window;
   const KO = (doc.documentElement.lang || "").startsWith("ko");
   const T = KO
-    ? { hi: "안녕.", mm: "음.", ro: "ro.", nice: "좋다.", whoa: "어어.", thanks: "고마워.", oh: "오.", ohhi: "아, 안녕.", busy: "바쁘다.", label: "ro, 이 페이지를 돌아다니는 중" }
+    ? { hi: "안녕하세요!", mm: "음.", ro: "저예요.", nice: "기분 좋아요.", whoa: "앗!", thanks: "고마워요.", oh: "오!", ohhi: "아, 오셨네요.", busy: "바쁘네요.", label: "사용법을 따라 걷는 ro" }
     : { hi: "hi.", mm: "mm.", ro: "ro.", nice: "that's nice.", whoa: "whoa.", thanks: "thanks.", oh: "oh.", ohhi: "oh. hi.", busy: "busy.", label: "ro, walking around this page" };
   const reduced = W.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Same thresholds as the app where it has one: typing counts until 2.5 s after the last key (IdleTracker.typingBelow).
