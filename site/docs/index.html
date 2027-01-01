@@ -6,7 +6,7 @@
 <title>How ro works</title>
 <meta name="description" content="What ro is, what it does on your Mac, what it reacts to, what it says, and what it never reads.">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="../favicon.ico" sizes="32x32">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
 <link rel="icon" href="../assets/icon-192.png" type="image/png" sizes="192x192">
@@ -27,26 +27,24 @@
 <meta property="og:image:height" content="1260">
 <meta property="og:image:alt" content="ro, a small black pet, sitting under the words I won’t bother you.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="../assets/home.css">
+<link rel="stylesheet" href="../assets/site.css">
 <script src="../assets/ro-home.js" defer></script>
 </head>
 <body>
-<header class="top"><div class="wrap">
-  <a class="brand" href="../"><svg class="ro-mark" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="57" y="11.08" width="12.67" height="25.33" rx="6.33"/><rect class="ro-e" x="82.33" y="14.25" width="11.08" height="20.58" rx="5.54"/></svg><span>ro</span></a>
-  <nav aria-label="Main"><a href="../ko/docs/" lang="ko" hreflang="ko">한국어</a></nav>
-  <a class="btn sm" data-dl href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Try ro free</a>
-</div></header>
-
-<main class="wrap doc">
-  <p class="kicker" style="margin-bottom:96px">How it works</p>
-  <h1 data-perch="top" data-scale="1.4">ro is a desktop pet for your Mac.</h1>
-  <p>It lives on your desktop (or in your menu bar), walks around while you work, reacts to a few things you do, and says a short line a few times a day. It's free for 20 days, then $9.99, paid once with every costume included. It runs on Apple Silicon Macs with macOS 13 or later, and is notarized by Apple.</p>
-  <nav class="toc" aria-label="On this page">
-    <a href="#does">What it does</a><a href="#faces">Faces</a><a href="#says">What it says</a><a href="#menubar">Menu bar</a><a href="#controls">Controls</a><a href="#home">Taking ro home</a><a href="#privacy">Privacy</a><a href="#install">Install</a>
-  </nav>
-
-  <h2 id="does" data-perch="does">What it does, and when</h2>
-  <div class="tbl-wrap"><table class="tbl">
+<header class="top">
+  <a class="brand" href="../"><svg class="ro-mark" viewBox="0 0 23 22" aria-hidden="true"><path fill-rule="evenodd" d="M4 0h11a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8Zm5 2.75v2a1 1 0 0 0 2 0v-2a1 1 0 0 0-2 0Zm4.025.35v1.5a.875.875 0 0 0 1.75 0v-1.5a.875.875 0 0 0-1.75 0Z"/><rect y="9" width="15" height="6" rx="3"/><rect y="16" width="23" height="6" rx="3"/></svg>ro</a>
+  <nav aria-label="Main"><a class="wide" href="../docs/" aria-current="page">How it works</a><a class="wide" href="../privacy/">Privacy</a><a href="../#price">Price</a><a href="../ko/docs/" lang="ko" hreflang="ko">한국어</a></nav>
+  <a class="btn sm" data-dl href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Try it free</a>
+</header>
+<main class="page page--ro">
+<h1 data-perch="top" data-scale="1.4">ro is a desktop pet for your Mac. <span>Here’s how it lives.</span></h1>
+<p class="lede">It lives on your desktop (or in your menu bar), walks around while you work, reacts to a few things you do, and says a short line a few times a day. It's free for 20 days, then $9.99, paid once with every costume included. It runs on Apple Silicon Macs with macOS 13 or later, and is notarized by Apple.</p>
+<div class="split">
+<nav class="toc" aria-label="On this page"><a href="#does">What it does</a><a href="#faces">Faces</a><a href="#says">What it says</a><a href="#menubar">Menu bar</a><a href="#controls">Controls</a><a href="#home">Taking ro home</a><a href="#privacy">Privacy</a><a href="#install">Install</a></nav>
+<div>
+<section id="does">
+  <h2 data-perch="does">What it does, and when</h2>
+  <table class="tbl">
     <thead><tr><th>When you…</th><th>ro…</th></tr></thead>
     <tbody>
       <tr><td>do nothing special</td><td>breathes, blinks, and wanders your desktop. You can turn walking off.</td></tr>
@@ -59,79 +57,98 @@
       <tr><td>see ro for the first time on January 1</td><td>wishes you a happy new year, once. It counts three, two, one with its layers, jumps, spells the year above its head, and bows. It picks a moment when your cursor comes near or you pause typing, and waits if you’re in the middle of a password. All it keeps is the year it last greeted you, on this Mac.</td></tr>
       <tr><td>keep your Mac busy</td><td>walks faster in the menu bar. If the CPU stays above 85% for a minute, it shows the busiest app's name once, with Open Activity Monitor and Not today. Once per app per day.</td></tr>
     </tbody>
-  </table></div>
+  </table>
+</section>
 
-  <h2 id="faces" data-perch="faces">Faces</h2>
+<section id="faces">
+  <h2 data-perch="faces">Faces</h2>
   <p>ro never explains its feelings. Its eyes and layers do.</p>
-  <div class="faces">
-    <div class="face"><svg class="ro-mark" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="57" y="11.08" width="12.67" height="25.33" rx="6.33"/><rect class="ro-e" x="82.33" y="14.25" width="11.08" height="20.58" rx="5.54"/></svg><b>Calm</b><span>Most of the time.</span></div>
-    <div class="face"><svg class="ro-mark" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="52.25" y="20.58" width="22.17" height="7.92" rx="3.96"/><rect class="ro-e" x="79.17" y="21.38" width="17.42" height="7.13" rx="3.56"/></svg><b>Focus</b><span>While you type.</span></div>
-    <div class="face"><svg class="ro-mark" viewBox="0 -8 145.67 147.33" aria-hidden="true"><rect class="ro-b" y="-6.33" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="52.25" y="4.75" width="20.58" height="20.58" rx="10.29"/><rect class="ro-e" x="79.17" y="7.92" width="15.83" height="15.83" rx="7.92"/></svg><b>Noticing</b><span>When an app opens.</span></div>
-    <div class="face"><svg class="ro-mark" viewBox="0 0 145.67 142" aria-hidden="true"><rect class="ro-b" y="3" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="59" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="52.25" y="24.5" width="22.17" height="3.4" rx="1.7"/><rect class="ro-e" x="79.17" y="25.3" width="17.42" height="3.2" rx="1.6"/></svg><b>Drowsy</b><span>When left alone.</span></div>
+  <div class="cards faces">
+    <div><svg class="ro-mark" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="57" y="11.08" width="12.67" height="25.33" rx="6.33"/><rect class="ro-e" x="82.33" y="14.25" width="11.08" height="20.58" rx="5.54"/></svg><b>Calm</b><span>Most of the time.</span></div>
+    <div><svg class="ro-mark" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="52.25" y="20.58" width="22.17" height="7.92" rx="3.96"/><rect class="ro-e" x="79.17" y="21.38" width="17.42" height="7.13" rx="3.56"/></svg><b>Focus</b><span>While you type.</span></div>
+    <div><svg class="ro-mark" viewBox="0 -8 145.67 147.33" aria-hidden="true"><rect class="ro-b" y="-6.33" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="52.25" y="4.75" width="20.58" height="20.58" rx="10.29"/><rect class="ro-e" x="79.17" y="7.92" width="15.83" height="15.83" rx="7.92"/></svg><b>Noticing</b><span>When an app opens.</span></div>
+    <div><svg class="ro-mark" viewBox="0 0 145.67 142" aria-hidden="true"><rect class="ro-b" y="3" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="59" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="52.25" y="24.5" width="22.17" height="3.4" rx="1.7"/><rect class="ro-e" x="79.17" y="25.3" width="17.42" height="3.2" rx="1.6"/></svg><b>Drowsy</b><span>When left alone.</span></div>
   </div>
+</section>
 
-  <h2 id="says" data-perch="says">What it says</h2>
-  <p>A short line at a few moments of the day: in the morning (5:00 to 11:30), at lunch (11:30 to 14:00), and once in the evening (from 18:00). Only if you allow it, never more than four a day, and never while you type. From day 8, ro also asks you to <a href="#home">take it home</a>. For example:</p>
-  <ul>
-    <li>“Sleep well? I'm all charged up. No rush this morning.”</li>
-    <li>“Had lunch? I'll just be here browsing the menu.”</li>
-    <li>“How was your day? I'm right here either way.”</li>
-  </ul>
+<section id="says">
+  <h2 data-perch="says">What it says</h2>
+  <p>A short line at a few moments of the day: in the morning (5:00 to 11:30), at lunch (11:30 to 14:00), and once in the evening (from 18:00). Only if you allow it, never more than four a day, and never while you type. From day 8, ro also asks you to <a href="#home">take it home</a>.</p>
+  <div class="cards">
+    <div><q>“Sleep well? I'm all charged up. No rush this morning.”</q><span>In the morning</span></div>
+    <div><q>“Had lunch? I'll just be here browsing the menu.”</q><span>At lunch</span></div>
+    <div><q>“How was your day? I'm right here either way.”</q><span>In the evening</span></div>
+  </div>
+</section>
 
-  <h2 id="menubar" data-perch="menubar">Menu bar mode</h2>
+<section id="menubar">
+  <h2 data-perch="menubar">Menu bar mode</h2>
   <p>Drag ro slowly to the top edge of your screen, or choose Send to menu bar. It walks in the menu bar instead, faster when your Mac works harder. It stays quiet while it's there. To bring it back, choose Bring to desktop.</p>
+</section>
 
-  <h2 id="controls" data-perch="controls">Controls</h2>
-  <ul>
-    <li><b>Click ro</b> to open its window. It opens on a note, ready to type. Start a line with <code>#</code> for a title, <code>-</code> for a list, or <code>[]</code> for a to-do, then press space. Click a web address to open it in your browser. Your note is saved only on this Mac, in <code>~/.ro/notes.md</code>.</li>
-    <li><b>Use the six symbol buttons below the note</b> to toggle a title <code>#</code>, list <code>-</code>, to-do <code>[]</code>, quote <code>&gt;</code>, code block <code>```</code> or bold text <code>**</code>. Selecting several lines and pressing <code>```</code> wraps them into one code block; pressing it again turns each line back into a paragraph. From a paragraph, press Shift+Tab to reach the buttons, use ← and → to choose one, and press Enter to apply it.</li>
-    <li>Press ⌘B for bold, ⌘I for italics, ⌘E for inline code or ⌘⇧X for strikethrough. ⌘Enter checks or unchecks a to-do. On a link, it opens the address. Option-click (⌥-click) to edit the address.</li>
-    <li>Press Esc to return from the buttons with your selection intact. After formatting, ⌘Z restores both the text and the selection.</li>
-    <li>In a code block, select lines and press Tab to indent or Shift+Tab to outdent. Enter keeps the indentation. Shift+Enter starts at the left edge. At the end of the last code block or just before a final divider, press ↓ to write below it.</li>
-    <li>Copying within one block gives you the visible text. Copying across blocks gives you Markdown. Paste a whole multiline code block back into a paragraph in ro to keep its language label. Dragging from another app brings in plain text only.</li>
-    <li>Throw ro with a quick drag, or move the pointer onto ro and flick with two fingers. Click in midair to catch it. Hold on to throw it again. To leave ro where it is, pause before letting go.</li>
-    <li>Pull against the floor or a side of the screen and release for a bounce. Rub ro to make it smile, or sweep the pointer across the bottom layer without clicking to knock it loose.</li>
-    <li>Need to think out loud? Right-click ro and choose Settings, then Rubber duck mode, and ro listens.</li>
-    <li><b>Look and Wardrobe</b> are one tap away, from the icons at the top of the window. Look sets Color (Light or Dark), Material (Clay or Glass), Size (Small, Medium or Big), and Walking (On or Off). ro answers a change with its body: it stretches, blinks, settles, or takes a step. <b>Right-click ro → Wardrobe…</b> goes straight to costumes.</li>
-    <li><b>Right-click ro</b> to open the menu: Open panel or Close panel, Send to menu bar, Stop walking or Walk again, Wardrobe, Take ro home (until you do), Suggest a feature, Language (English or 한국어), Settings, and Quit. Settings has Notice my pauses, ro's questions, What ro sends, Reactions, Rubber duck mode, Open at login, and Check for updates.</li>
-    <li><b>Suggest a feature</b> opens a bubble where you can write a feature you’d like ro to have, up to 200 characters. Before it goes, ro shows you exactly what will be sent, with emails, phone numbers, file paths and file names hidden, and waits 6 seconds in case you want to edit it. ro’s maker reads every one. Only your words and the app version are sent.</li>
-    <li><b>Reduce Motion.</b> If macOS Reduce Motion is on, ro stops walking and doesn't dance or stretch. On January 1 it just smiles under the year.</li>
-    <li><b>In the menu bar,</b> a click opens the note. The menu is on right-click (or Control-click). It lists the settings directly, along with Bring to desktop and Call to bottom right.</li>
+<section id="controls">
+  <h2 data-perch="controls">Controls</h2>
+  <h3>Write</h3>
+  <ul class="rows">
+    <li><b>Open your note</b><p>Click ro. Its window opens on a note, ready to type. Start a line with <code>#</code> for a title, <code>-</code> for a list, or <code>[]</code> for a to-do, then press space.</p><p>Click a web address to open it in your browser. Your note is saved only on this Mac, in <code>~/.ro/notes.md</code>.</p></li>
+    <li><b>Use the six buttons</b><p>The symbol buttons below the note toggle a title <code>#</code>, list <code>-</code>, to-do <code>[]</code>, quote <code>&gt;</code>, code block <code>```</code> or bold text <code>**</code>. Selecting several lines and pressing <code>```</code> wraps them into one code block; pressing it again turns each line back into a paragraph.</p><p>From a paragraph, press Shift+Tab to reach the buttons, use ← and → to choose one, and press Enter to apply it. Press Esc to return from the buttons with your selection intact. After formatting, ⌘Z restores both the text and the selection.</p></li>
+    <li><b>Shortcuts</b><p>Press ⌘B for bold, ⌘I for italics, ⌘E for inline code or ⌘⇧X for strikethrough. ⌘Enter checks or unchecks a to-do. On a link, it opens the address. Option-click (⌥-click) to edit the address.</p></li>
+    <li><b>Code blocks</b><p>Select lines and press Tab to indent or Shift+Tab to outdent. Enter keeps the indentation. Shift+Enter starts at the left edge. At the end of the last code block or just before a final divider, press ↓ to write below it.</p></li>
+    <li><b>Copy and paste</b><p>Copying within one block gives you the visible text. Copying across blocks gives you Markdown. Paste a whole multiline code block back into a paragraph in ro to keep its language label. Dragging from another app brings in plain text only.</p></li>
   </ul>
 
-  <h2 id="home" data-perch="home">Taking ro home</h2>
+  <h3>Play</h3>
+  <ul class="rows">
+    <li><b>Throw it</b><p>Throw ro with a quick drag, or move the pointer onto ro and flick with two fingers. Click in midair to catch it. Hold on to throw it again. To leave ro where it is, pause before letting go.</p></li>
+    <li><b>Bounce it, pet it</b><p>Pull against the floor or a side of the screen and release for a bounce. Rub ro to make it smile, or sweep the pointer across the bottom layer without clicking to knock it loose.</p></li>
+    <li><b>Think out loud</b><p>Need to think something through? Right-click ro and choose Settings, then Rubber duck mode, and ro listens.</p></li>
+  </ul>
+
+  <h3>Make it yours</h3>
+  <ul class="rows">
+    <li><b>Look and Wardrobe</b><p>Both are one tap away, from the icons at the top of the window. Look sets Color (Light or Dark), Material (Clay or Glass), Size (Small, Medium or Big), and Walking (On or Off). ro answers a change with its body: it stretches, blinks, settles, or takes a step.</p><p><b>Right-click ro → Wardrobe…</b> goes straight to costumes.</p></li>
+    <li><b>The menu</b><p>Right-click ro to open it: Open panel or Close panel, Send to menu bar, Stop walking or Walk again, Wardrobe, Take ro home (until you do), Suggest a feature, Language (English or 한국어), Settings, and Quit.</p><p>Settings has Notice my pauses, ro's questions, What ro sends, Reactions, Rubber duck mode, Open at login, and Check for updates.</p></li>
+    <li><b>In the menu bar</b><p>A click opens the note. The menu is on right-click (or Control-click). It lists the settings directly, along with Bring to desktop and Call to bottom right.</p></li>
+    <li><b>Suggest a feature</b><p>This opens a bubble where you can write a feature you’d like ro to have, up to 200 characters. Before it goes, ro shows you exactly what will be sent, with emails, phone numbers, file paths and file names hidden, and waits 6 seconds in case you want to edit it. ro’s maker reads every one. Only your words and the app version are sent.</p></li>
+    <li><b>Reduce Motion.</b> If macOS Reduce Motion is on, ro stops walking and doesn't dance or stretch. On January 1 it just smiles under the year.</li>
+  </ul>
+</section>
+
+<section id="home">
+  <h2 data-perch="home">Taking ro home</h2>
   <p>Everything is open for 20 days, no card needed. ro costs $9.99, paid once, and it asks less nicely as time goes on.</p>
-  <ul>
+  <ul class="rows">
     <li><b>Days 1 to 7.</b> ro doesn't ask.</li>
     <li><b>Days 8 to 20.</b> If you let ro speak up, it asks in a bubble every 3 hours, then every 2, then every hour.</li>
-    <li><b>From day 21.</b> Writing notes, the wardrobe, ro's look, walking and reaction settings, and menu bar mode are locked. If you let ro speak up, a window opens every 10 minutes when you pause. You can still read and copy your note, suggest a feature, change the language or privacy settings, and quit.</li>
+    <li><b>From day 21.</b><p>Writing notes, the wardrobe, ro's look, walking and reaction settings, and menu bar mode are locked. If you let ro speak up, a window opens every 10 minutes when you pause.</p><p>You can still read and copy your note, suggest a feature, change the language or privacy settings, and quit.</p></li>
     <li><b>From day 30.</b> ro stops blinking. It really wants to go home with you.</li>
-    <li><b>Take ro home</b> opens checkout in your browser. When you've paid, ro notices and everything opens.</li>
-    <li><b>I already bought ro</b> is for a purchase made on this website or on another Mac. Type the email you used at checkout. If there’s a key in the field, click it to pick the email from Passwords. One purchase works on up to 5 of your Macs.</li>
+    <li><b>Take ro home</b> This opens checkout in your browser. When you've paid, ro notices and everything opens.</li>
+    <li><b>I already bought ro</b><p>This is for a purchase made on this website or on another Mac. Type the email you used at checkout. If there’s a key in the field, click it to pick the email from Passwords. One purchase works on up to 5 of your Macs.</p></li>
   </ul>
+</section>
 
-  <h2 id="privacy" data-perch="privacy">Privacy</h2>
-  <div class="knows" style="margin-top:28px">
-    <div>
-      <div class="row"><span>Whether you're typing</span><span>Used</span></div>
-      <div class="row"><span>The name of the front app</span><span>Used</span></div>
-      <div class="row"><span>Whether music is playing</span><span>Used, never the song</span></div>
-      <div class="row"><span>The internet</span><span>Update checks, your purchase, and what you choose to send</span></div>
-    </div>
-    <div>
-      <div class="row"><span>What you type</span><span class="no">Never</span></div>
-      <div class="row"><span>Your screen and window titles</span><span class="no">Never</span></div>
-      <div class="row"><span>Your files and notes</span><span class="no">Never sent</span></div>
-    </div>
+<section id="privacy">
+  <h2 data-perch="privacy">Privacy</h2>
+  <div class="cards pair">
+    <div><strong>ro uses</strong><p>Whether you're typing</p><p>The name of the front app</p><p>Whether music is playing, never the song</p><p>The internet: update checks, your purchase, and what you choose to send</p></div>
+    <div><strong>ro never</strong><p>Sees what you type</p><p>Sees your screen or window titles</p><p>Sends your files or notes</p></div>
   </div>
   <p>ro keeps its own settings and notes private. If other accounts on this Mac may have access to another file or folder in ~/.ro, choose <b>Make it private</b> or <b>Keep as is</b>. If access expands, ro asks again. To reset all your choices, open <b>Look → Ask again</b>.</p>
-  <p>ro sometimes asks you a question in its bubble, and stands still while it waits. If your answer is a request, like staying put or getting smaller, ro does it right away. When you first open ro, it asks once whether it can send your answers and daily counts of how often you use it. Unless you say yes, answers stay on your Mac and nothing is counted. You can see or turn this off under What ro sends in the menu. The full details are on the <a href="../privacy/">privacy page</a>. What you write in Suggest a feature is sent only when you press Send.</p>
+  <p>ro sometimes asks you a question in its bubble, and stands still while it waits. If your answer is a request, like staying put or getting smaller, ro does it right away.</p>
+  <p>When you first open ro, it asks once whether it can send your answers and daily counts of how often you use it. Unless you say yes, answers stay on your Mac and nothing is counted. You can see or turn this off under What ro sends in the menu. The full details are on the <a href="../privacy/">privacy page</a>. What you write in Suggest a feature is sent only when you press Send.</p>
+</section>
 
-  <h2 id="install" data-perch="install">Install</h2>
+<section id="install">
+  <h2 data-perch="install">Install</h2>
   <p>Download the file, open it, and move ro to Applications. No account, no card. ro checks for updates once a day and installs them by itself. It needs an Apple Silicon Mac with macOS 13 or later.</p>
-  <div class="cta" style="margin-bottom:80px"><a class="btn" data-dl href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Try ro free for 20 days</a><a class="btn ghost" href="../index.html">Try it on the home page</a></div>
+  <div class="cta"><a class="btn" data-dl href="https://github.com/rhochoi/ro-pet/releases/latest/download/ro-pet.dmg">Try ro free for 20 days</a><a class="btn ghost" href="../index.html">Try it on the home page</a></div>
+</section>
+</div>
+</div>
 </main>
-
-<footer class="foot"><div class="wrap"><a href="../">Home</a><a href="../privacy/">Privacy</a><a href="../terms/">Terms</a></div></footer>
+<footer class="foot">
+  <nav aria-label="Footer"><a href="../docs/">How it works</a><a href="../privacy/">Privacy</a><a href="../terms/">Terms</a><a href="../refund/">Refunds</a><a href="https://github.com/rhochoi/ro-pet/releases">Release notes</a></nav>
+  <p>ro runs on Apple Silicon Macs with macOS 13 or later. Orders are processed by Polar, our merchant of record.</p>
+</footer>
 </body>
 </html>

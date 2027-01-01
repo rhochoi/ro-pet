@@ -6,6 +6,7 @@
 <title>Privacy | ro</title>
 <meta name="description" content="What ro sends, what it doesn't, and what happens when you buy ro.">
 <meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="../favicon.ico" sizes="32x32">
 <link rel="icon" href="../assets/icon.svg" type="image/svg+xml">
 <link rel="icon" href="../assets/icon-192.png" type="image/png" sizes="192x192">
@@ -16,53 +17,95 @@
 <script src="../assets/ro-roam/ro-roam.js" data-page="doc" data-root="../" defer></script>
 </head>
 <body>
-<header class="wrap top">
-  <a class="brand" href="../"><svg class="ro-mark ro-mark--brand" viewBox="0 0 145.67 139.33" aria-hidden="true"><rect class="ro-b" width="120.33" height="50.67" rx="25.33"/><rect class="ro-b" y="57" width="95" height="38" rx="19"/><rect class="ro-b" y="101.33" width="145.67" height="38" rx="19"/><rect class="ro-e" x="57" y="11.08" width="12.67" height="25.33" rx="6.33"/><rect class="ro-e" x="82.33" y="14.25" width="11.08" height="20.58" rx="5.54"/></svg>ro</a>
-  <nav class="nav" aria-label="Main"><a href="../docs/">How it works</a><a href="../privacy/" aria-current="page">Privacy</a></nav>
+<header class="top">
+  <a class="brand" href="../"><svg class="ro-mark" viewBox="0 0 23 22" aria-hidden="true"><path fill-rule="evenodd" d="M4 0h11a4 4 0 0 1 0 8H4a4 4 0 0 1 0-8Zm5 2.75v2a1 1 0 0 0 2 0v-2a1 1 0 0 0-2 0Zm4.025.35v1.5a.875.875 0 0 0 1.75 0v-1.5a.875.875 0 0 0-1.75 0Z"/><rect y="9" width="15" height="6" rx="3"/><rect y="16" width="23" height="6" rx="3"/></svg>ro</a>
+  <nav aria-label="Main"><a href="../docs/">How it works</a><a href="../privacy/" aria-current="page">Privacy</a><a href="../#price">Price</a></nav>
 </header>
-<main>
+<main class="page">
+<h1>Privacy. <span>What ro sends, and what it doesn’t.</span></h1>
+<p class="lede">Your note never leaves your Mac. ro goes online to check for updates, to check your purchase, and to send only what you chose to send.</p>
+<p class="updated">Last updated 2027-01-01.</p>
+<div class="split">
+<nav class="toc" aria-label="On this page"><a href="#site">This website</a><a href="#app">The ro app</a><a href="#buying">When you buy ro</a><a href="#contact">Contact</a></nav>
+<div>
+<section id="site">
+  <h2>This website</h2>
+  <ul class="rows">
+    <li><strong>No cookies or third-party trackers</strong>
+      <p>Fonts come from your own device, and no ad networks or cross-site analytics run here.</p></li>
+    <li><strong>Anonymous daily counts</strong>
+      <p>On the live site, a few events send small, cookieless counts to our own Cloudflare Worker at <code>license.getropet.com</code>.</p>
+      <p>They are: a page view, which kind of place you came from (Instagram, Product Hunt, X, Reddit, Threads, a search engine, a link copied on a phone, or somewhere else, never the address), that someone typed in the home-page note (never what was typed), presses of the button that downloads ro, with whether the note was tried first, and, on a phone, that the link for your Mac was copied. We store only daily totals—no cookies, no browser fingerprints, and no IP addresses.</p></li>
+    <li><strong>The little ro and the home-page note</strong>
+      <p>The little ro walking around these pages is one local script that answers from what is written here. It remembers where it was standing, and whether you asked it to rest, only until you close the tab. What you type on the home page, in the note or the letter, stays on that page. It is never sent to us, and it’s gone when you close the tab. An earlier version of the home page kept the note in your own browser’s storage. If you wrote one then, it’s still there, only on your device, until you clear this site’s data in your browser.</p>
+      <p>The download comes from GitHub, which sees your IP address. The link that buys ro goes through the same Worker, which opens checkout on Polar and adds one to that day’s total. Polar has its own <a href="https://polar.sh/legal/privacy">privacy policy</a>.</p></li>
+  </ul>
+</section>
 
-<div class="wrap narrow doc">
-  <section style="padding-top:48px">
-    <h1>Privacy</h1>
-    <p class="updated">What ro sends, what it doesn't, and what happens when you buy ro. Last updated 2026-12-31.</p>
+<section id="app">
+  <h2>The ro app</h2>
+  <ul class="rows">
+    <li><strong>Update checks</strong>
+      <p>Once a day ro asks GitHub whether a new version exists, and installs it automatically. GitHub sees your IP address and the app version.</p></li>
+    <li><strong>Your files</strong>
+      <p>The app doesn't open, search, or move your files.</p></li>
+    <li><strong>Your purchase</strong>
+      <p>ro counts your free days on your Mac and contacts no one to do it.</p>
+      <p>When you press Take ro home, your browser opens checkout with a scrambled (hashed) form of a random install ID. ro then sends that install ID to our license service every 15 seconds for up to 2 hours, then once an hour for up to a week, to see if your purchase went through. It stops as soon as it finds your purchase. If you press Take ro home again later, it checks once more first.</p>
+      <p>If you press I already bought ro, the email you type goes to our service with the install ID, and the service asks Polar whether that email bought ro. We don’t save or log that email. If that email did buy ro, the service adds the scrambled install ID to the order, to count the Macs using it. One purchase covers 5.</p>
+      <p>Versions up to 0.11.2, which sold costumes, checked for a costume purchase the same way, without an email.</p></li>
+    <li><strong>ro’s questions</strong>
+      <p>Now and then ro asks a one-line question in a speech bubble. Your answers are saved on your Mac. If an answer asks ro to change something, such as sitting still, changing size, or moving to the menu bar, ro does it right away. The questions also help us decide what to build and fix.</p>
+      <p>When you first open ro, it asks once whether it can send your answers and the daily counts described below. Only if you choose Send does each answer from then on go to our service: the question, the choices shown, your choice (or a short line you typed, with emails, paths, and numbers hidden), whether you closed it without answering, how long you took, and a few app settings (free edition, days since install, display mode, whether walking is on, whether you changed ro’s look, and the time of day).</p>
+      <p>It carries no install ID, we don’t store your IP address, and no files or paths are sent. Nothing ties a sent answer to your Mac, so we can’t find it and erase it later.</p>
+      <p>If you choose Don’t send, or close the window, your answers stay on your Mac. You can turn sending on or off anytime with What ro sends in ro’s menu, and see or erase your saved answers under ro’s questions.</p></li>
+    <li><strong>Suggest a feature</strong>
+      <p>If you choose this in ro’s menu, write a line, and press Send, ro sends that line and the app version to our service, so ro’s maker can read it. This works even if you chose Don’t send above, because you press Send yourself each time.</p>
+      <p>ro first hides emails, phone numbers, IP addresses, file paths, and file names, won’t send text that looks like a password or key, and shows you exactly what will go for 6 seconds before sending. It carries no install ID, and we don’t store your IP address.</p>
+      <p>ro doesn’t save what you write on your Mac, and forgets an unsent line when you quit. Nothing ties a sent line to your Mac, so we can’t find it and erase it later. Please leave out anything private.</p></li>
+    <li><strong>Daily counts</strong>
+      <p>The same first question covers how often you use ro. If you choose Don’t send, or close the window, ro counts nothing and doesn’t ask again.</p>
+      <p>If you choose Send, ro sends one small sheet to our service after each day it was on (on the day you install ro, it sends that day’s sheet as the day goes and replaces it when the day ends): how many times you did things such as opening the panel, editing the note, checking off a to-do, moving or playing with ro, changing its look, turning something off, opening the wardrobe, pressing Take ro home, or quitting, and whether something failed. With it go the date, how many days ago you installed ro and started sending, whether you used the note or ro on the first day, how many of the last seven days ro was on and the note was edited, desktop or menu bar, language, and app version.</p>
+      <p>It never includes what you write, how long your note is, app names, web addresses, files, or an install ID, and we don’t store your IP address. Each sheet gets its own random number. While only a few people use ro, sheets from one Mac could still be matched by install day, so we don’t call this fully anonymous.</p>
+      <p>What ro sends in ro’s menu shows every sheet exactly as sent. Turning it off there erases the counts on your Mac and asks our service to erase the sheets it received. If you delete ro without turning it off, sheets already sent stay with us.</p></li>
+    <li><strong>Your notes</strong>
+      <p>The note in ro's window is saved only on your Mac, in <code>~/.ro/notes.md</code>. ro never sends it anywhere.</p></li>
+    <li><strong>Music</strong>
+      <p>When a song plays in Apple Music, Spotify, YouTube Music, or Melon, ro dances. To tell a song from a call or a video, ro checks which apps are making sound, whether an app is using the microphone, and whether an app is keeping the screen awake.</p>
+      <p>It never listens to the sound, looks at your browser tabs, or learns the song. It saves none of this, and nothing leaves your Mac.</p></li>
+    <li><strong>Your pauses</strong>
+      <p>If you choose Speak up, ro looks at which app is in front, whether it fills the screen, whether the camera or microphone is in use, and how long since your last input, only to pick a quiet moment to speak.</p>
+      <p>It never sees what you type, saves none of this, and sends none of it. Turn it off with Notice my pauses in ro's menu.</p></li>
+    <li><strong>Developer companion</strong>
+      <p>This is off by default. If you turn it on and install its local hooks, they save only the kind of event (a test, build, merge or tag push finished, or your coding agent stopped or sent a notification), its exit code and the time, in <code>~/.ro/dev</code> on your Mac. ro clears each event as it reads it.</p>
+      <p>Your commands, file paths, code and messages are never saved. While it's on, ro also checks how long ago you last pressed a key and whether a password field is in use, only to know when to stay still. It never sees which key, and doesn't save this. ro never sends any of this anywhere.</p></li>
+    <li><strong>No history</strong>
+      <p>ro doesn't watch your clipboard or keep a history of the apps you use. If an older version saved any, the app deletes it within 7 days. The one exception is the busy-Mac alert: it remembers the last day's busiest app on this Mac, so it doesn't tell you twice.</p></li>
+  </ul>
+</section>
 
-    <h2>This website</h2>
-    <ul>
-      <li><strong>No cookies or third-party trackers.</strong> Fonts come from your own device, and no ad networks or cross-site analytics run here.</li>
-      <li><strong>Anonymous daily counts.</strong> On the live site, a few events send small, cookieless counts to our own Cloudflare Worker at <code>license.getropet.com</code>. They are: a page view, which kind of place you came from (Instagram, Product Hunt, X, Reddit, Threads, a search engine, a link copied on a phone, or somewhere else, never the address), that someone typed in the home-page note or opened its wardrobe (never what was typed), presses of the button that downloads ro, with whether the note was tried first, and, on a phone, that the link for your Mac was copied. We store only daily totals—no cookies, no browser fingerprints, and no IP addresses.</li>
-      <li><strong>The little ro and the home-page note.</strong> The little ro walking around these pages is one local script that answers from what is written here. It remembers where it was standing, and whether you asked it to rest, only until you close the tab. The note on the home page is kept in your own browser's storage, so it's still there when you come back. It is never sent to us, and “Clear my note from this page” at the bottom of the home page erases it. The download comes from GitHub, which sees your IP address. The link that buys ro goes through the same Worker, which opens checkout on Polar and adds one to that day’s total. Polar has its own <a href="https://polar.sh/legal/privacy">privacy policy</a>.</li>
-    </ul>
+<section id="buying">
+  <h2>When you buy ro</h2>
+  <ul class="rows">
+    <li><strong>Polar</strong>
+      <p>Polar, our merchant of record, collects your name, email, country, and payment details to charge you, handle tax, send receipts, and give you the download. We never see your card details.</p></li>
+    <li><strong>Order records</strong>
+      <p>Polar’s payment notice to our service includes your email address and order details.</p>
+      <p>The service never reads or stores the email address in that notice, and records anonymous daily totals (product, net amount, and refunds). If you buy from inside ro, it also keeps your purchase under the scrambled install ID, with the order number.</p>
+      <p>For each order, it keeps a list of the scrambled install IDs of the Macs using it, up to 5. Both stay for as long as the service runs. The same goes for the Winter Set, if you bought it earlier. It keeps nothing else about you.</p></li>
+    <li><strong>Your email</strong>
+      <p>We use your email only for your receipts, to find your purchase when you ask ro to, and to reply to messages you send us.</p></li>
+  </ul>
+</section>
 
-    <h2>The ro app</h2>
-    <ul>
-      <li><strong>Update checks.</strong> Once a day ro asks GitHub whether a new version exists, and installs it automatically. GitHub sees your IP address and the app version.</li>
-      <li><strong>Your files.</strong> The app doesn't open, search, or move your files.</li>
-      <li><strong>Your purchase.</strong> ro counts your free days on your Mac and contacts no one to do it. When you press Take ro home, your browser opens checkout with a scrambled (hashed) form of a random install ID. ro then sends that install ID to our license service every 15 seconds for up to 2 hours, then once an hour for up to a week, to see if your purchase went through. It stops as soon as it finds your purchase. If you press Take ro home again later, it checks once more first. If you press I already bought ro, the email you type goes to our service with the install ID, and the service asks Polar whether that email bought ro. We don’t save or log that email. If that email did buy ro, the service adds the scrambled install ID to the order, to count the Macs using it. One purchase covers 5. Versions up to 0.11.2, which sold costumes, checked for a costume purchase the same way, without an email.</li>
-      <li><strong>ro’s questions.</strong> Now and then ro asks a one-line question in a speech bubble. Your answers are saved on your Mac. If an answer asks ro to change something, such as sitting still, changing size, or moving to the menu bar, ro does it right away. The questions also help us decide what to build and fix. When you first open ro, it asks once whether it can send your answers and the daily counts described below. Only if you choose Send does each answer from then on go to our service: the question, the choices shown, your choice (or a short line you typed, with emails, paths, and numbers hidden), whether you closed it without answering, how long you took, and a few app settings (free edition, days since install, display mode, whether walking is on, whether you changed ro’s look, and the time of day). It carries no install ID, we don’t store your IP address, and no files or paths are sent. Nothing ties a sent answer to your Mac, so we can’t find it and erase it later. If you choose Don’t send, or close the window, your answers stay on your Mac. You can turn sending on or off anytime with What ro sends in ro’s menu, and see or erase your saved answers under ro’s questions.</li>
-      <li><strong>Suggest a feature.</strong> If you choose this in ro’s menu, write a line, and press Send, ro sends that line and the app version to our service, so ro’s maker can read it. This works even if you chose Don’t send above, because you press Send yourself each time. ro first hides emails, phone numbers, IP addresses, file paths, and file names, won’t send text that looks like a password or key, and shows you exactly what will go for 6 seconds before sending. It carries no install ID, and we don’t store your IP address. ro doesn’t save what you write on your Mac, and forgets an unsent line when you quit. Nothing ties a sent line to your Mac, so we can’t find it and erase it later. Please leave out anything private.</li>
-      <li><strong>Daily counts.</strong> The same first question covers how often you use ro. If you choose Don’t send, or close the window, ro counts nothing and doesn’t ask again. If you choose Send, ro sends one small sheet to our service after each day it was on (on the day you install ro, it sends that day’s sheet as the day goes and replaces it when the day ends): how many times you did things such as opening the panel, editing the note, checking off a to-do, moving or playing with ro, changing its look, turning something off, opening the wardrobe, pressing Take ro home, or quitting, and whether something failed. With it go the date, how many days ago you installed ro and started sending, whether you used the note or ro on the first day, how many of the last seven days ro was on and the note was edited, desktop or menu bar, language, and app version. It never includes what you write, how long your note is, app names, web addresses, files, or an install ID, and we don’t store your IP address. Each sheet gets its own random number. While only a few people use ro, sheets from one Mac could still be matched by install day, so we don’t call this fully anonymous. What ro sends in ro’s menu shows every sheet exactly as sent. Turning it off there erases the counts on your Mac and asks our service to erase the sheets it received. If you delete ro without turning it off, sheets already sent stay with us.</li>
-      <li><strong>Your notes.</strong> The note in ro's window is saved only on your Mac, in <code>~/.ro/notes.md</code>. ro never sends it anywhere.</li>
-      <li><strong>Music.</strong> When a song plays in Apple Music, Spotify, YouTube Music, or Melon, ro dances. To tell a song from a call or a video, ro checks which apps are making sound, whether an app is using the microphone, and whether an app is keeping the screen awake. It never listens to the sound, looks at your browser tabs, or learns the song. It saves none of this, and nothing leaves your Mac.</li>
-      <li><strong>Your pauses.</strong> If you choose Speak up, ro looks at which app is in front, whether it fills the screen, whether the camera or microphone is in use, and how long since your last input, only to pick a quiet moment to speak. It never sees what you type, saves none of this, and sends none of it. Turn it off with Notice my pauses in ro's menu.</li>
-      <li><strong>Developer companion.</strong> This is off by default. If you turn it on and install its local hooks, they save only the kind of event (a test, build, merge or tag push finished, or your coding agent stopped or sent a notification), its exit code and the time, in <code>~/.ro/dev</code> on your Mac. ro clears each event as it reads it. Your commands, file paths, code and messages are never saved. While it's on, ro also checks how long ago you last pressed a key and whether a password field is in use, only to know when to stay still. It never sees which key, and doesn't save this. ro never sends any of this anywhere.</li>
-      <li><strong>No history.</strong> ro doesn't watch your clipboard or keep a history of the apps you use. If an older version saved any, the app deletes it within 7 days. The one exception is the busy-Mac alert: it remembers the last day's busiest app on this Mac, so it doesn't tell you twice.</li>
-    </ul>
-
-    <h2>When you buy ro</h2>
-    <ul>
-      <li><strong>Polar</strong>, our merchant of record, collects your name, email, country, and payment details to charge you, handle tax, send receipts, and give you the download. We never see your card details.</li>
-      <li>Polar’s payment notice to our service includes your email address and order details. The service never reads or stores the email address in that notice, and records anonymous daily totals (product, net amount, and refunds). If you buy from inside ro, it also keeps your purchase under the scrambled install ID, with the order number. For each order, it keeps a list of the scrambled install IDs of the Macs using it, up to 5. Both stay for as long as the service runs. The same goes for the Winter Set, if you bought it earlier. It keeps nothing else about you.</li>
-      <li>We use your email only for your receipts, to find your purchase when you ask ro to, and to reply to messages you send us.</li>
-    </ul>
-
-    <h2>Contact</h2>
-    <p>Questions: <a href="mailto:support@getropet.com">support@getropet.com</a></p>
-  </section>
+<section id="contact">
+  <h2>Contact</h2>
+  <p>Questions: <a href="mailto:support@getropet.com">support@getropet.com</a></p>
+</section>
 </div>
-
+</div>
 </main>
-<footer class="wrap foot">
+<footer class="foot">
   <nav aria-label="Footer"><a href="../docs/">How it works</a><a href="../privacy/">Privacy</a><a href="../terms/">Terms</a><a href="../refund/">Refunds</a><a href="https://github.com/rhochoi/ro-pet/releases">Release notes</a></nav>
   <p>ro runs on Apple Silicon Macs with macOS 13 or later. Orders are processed by Polar, our merchant of record.</p>
 </footer>

@@ -1,5 +1,6 @@
 """판매 사이트(site/, docs/SITE-PLAN.md P4): 정적 페이지가 서로 잘 이어지고, 외부 요청 없이 뜨고, 결제 링크가 비면 버튼이 꺼져 있다."""
 import functools
+import gzip
 import hashlib
 import http.server
 import json
@@ -23,7 +24,7 @@ except ImportError:  # 선택 의존성
 SITE = Path(__file__).resolve().parent.parent / "site"
 PAGES = ["index.html", "thanks/index.html",
          "privacy/index.html", "terms/index.html", "refund/index.html"]
-# 홈은 영어(/)와 한국어(/ko/) 한 쪽씩이고 메모가 중심이다(2026-12-20 개편). 돌아다니는 ro-roam은 홈·문서 밖 쪽에만 붙는다
+# 홈은 영어(/)와 한국어(/ko/) 한 쪽씩이고 앱 저장소의 site-src/에서 굽는다(2027-01-01 개편). 돌아다니는 ro-roam은 홈·문서 밖 쪽에만 붙는다
 HOME_PAGES = ["index.html", "ko/index.html", "docs/index.html", "ko/docs/index.html"]
 ALL_PAGES = PAGES + HOME_PAGES[1:]
 ROAM_PAGES = [p for p in PAGES if p not in HOME_PAGES]
@@ -69,8 +70,9 @@ class SiteStaticTest(unittest.TestCase):
             for tag, attr, value in refs(page):
                 if value.startswith(("http://", "https://", "mailto:", "#")):
                     continue
-                target = (base / value.split("#")[0]).resolve()
-                if value == "" or value.endswith("/"):
+                path = value.split("#")[0]
+                target = (base / path).resolve()
+                if path == "" or path.endswith("/"):
                     target = target / "index.html"
                 self.assertTrue(target.exists(), f"{page}: {tag} {attr}={value!r}")
                 self.assertTrue(SITE.resolve() in target.parents or target.parent == SITE.resolve(), value)
@@ -140,10 +142,12 @@ class SiteStaticTest(unittest.TestCase):
         for page, words in (("index.html", ("Try ro free for 20 days", "What happens after 20 days?")), ("ko/index.html", ("20일 무료로 써 보기", "20일이 지나면 어떻게 돼요?"))):
             for w in words:
                 self.assertIn(w, _plain(page), page)
+        self.assertIn("(For 7 days.)", _plain("index.html"))
+        self.assertIn("(7일 동안은)", _plain("ko/index.html"))
 
     def test_nothing_still_says_ro_is_free(self):
         """체험은 무료지만 ro가 무료는 아니다."""
-        for path in (*SITE.rglob("*.html"), SITE / "assets/ro-roam/ro-roam.js", SITE / "assets/memo.js"):
+        for path in (*SITE.rglob("*.html"), SITE / "assets/ro-roam/ro-roam.js", SITE / "assets/live.js"):
             text = path.read_text(encoding="utf-8")
             self.assertNotRegex(text, r"(?i)\$4\.99|ro는 무료|ro 무료로 받기|get ro, free|download free|ro is free(?! for \d+ days)|i'm free|it's free(?! for \d+ days)|\bfree ·|a free notepad", path)
         share = (SITE.parent / "scripts/build-site-share.py").read_text(encoding="utf-8")
@@ -186,22 +190,26 @@ class SiteDesignTest(unittest.TestCase):
 
     def tokens(self):
         css = (SITE / "assets/site.css").read_text(encoding="utf-8")
-        light = dict(re.findall(r"--([a-z-]+):\s*(#[0-9A-Fa-f]{6})", css.split("@media (prefers-color-scheme: dark)")[0]))
-        dark_block = css.split("@media (prefers-color-scheme: dark)")[1].split("}\n}")[0]
-        dark = {**light, **dict(re.findall(r"--([a-z-]+):\s*(#[0-9A-Fa-f]{6})", dark_block))}
-        return light, dark
+        return dict(re.findall(r"--([a-z-]+):\s*(#[0-9A-Fa-f]{6})\b", css))
 
     def test_text_contrast_meets_wcag_aa(self):
-        for name, t in zip(("light", "dark"), self.tokens()):
-            for fg, bg in (("ink", "paper"), ("muted", "paper"), ("muted", "card"), ("notice", "paper")):
-                self.assertGreaterEqual(contrast(t[fg], t[bg]), 4.5, f"{name}: {fg} on {bg}")
-            self.assertGreaterEqual(contrast(t["paper"], t["ink"]), 4.5, f"{name}: button")
+        t = self.tokens()   # 홈의 색(live.css)은 앱을 만드는 저장소의 시험이 본다
+        for fg, bg in (("ink", "paper"), ("muted", "paper"), ("muted", "card"), ("muted", "soft"), ("paper", "ink")):
+            self.assertGreaterEqual(contrast(t[fg], t[bg]), 4.5, f"{fg} on {bg}")
+
+    def test_nothing_on_the_site_looks_yellow(self):
+        """사이트가 내보내는 색은 모두 기운이 없거나 찬 쪽이다(사용자 결정 2027-01-01). 따뜻한 색은 앱과 같은 옷 물감 둘(모자의 빨강, 뿔의 갈색)뿐이다."""
+        css = "".join((SITE / f"assets/{f}").read_text(encoding="utf-8") for f in ("live.css", "site.css", "ro-roam/ro-roam.css", "icon.svg"))
+        found = {h.upper() if len(h) == 6 else "".join(c * 2 for c in h).upper() for h in re.findall(r"#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{3})(?![0-9A-Za-z])", css)}
+        self.assertGreater(len(found), 10)
+        self.assertEqual({h for h in found if int(h[:2], 16) > int(h[4:], 16)}, {"D8483C", "9A6846"})
+        self.assertNotRegex(css, r"rgba\((?!\s*(\d+),\s*\1,\s*\1\b|5, ?54, ?89|223, ?226, ?229)")
 
     def test_ro_follows_the_brand_mark(self):
-        # "ro pet viz": ro는 먹 층(다크에선 크림), 왼쪽 정렬. 사이트에 주황은 없다
+        # "ro pet viz": ro는 먹 층(검은 판에선 흰 잉크), 왼쪽 정렬. 사이트에 주황은 없다
         css = (SITE / "assets/site.css").read_text(encoding="utf-8")
         self.assertNotIn("F3874E", css.upper())
-        self.assertIn(".ro-mark .ro-b { fill: var(--ink); }", css)       # 다크 모드면 토큰이 뒤집혀 크림 ro
+        self.assertIn(".ro-mark .ro-b { fill: var(--ink); }", css)
         for page in ALL_PAGES:
             self.assertIn('class="ro-mark', (SITE / page).read_text(encoding="utf-8"), page)
 
@@ -215,6 +223,9 @@ class SiteDesignTest(unittest.TestCase):
         self.assertRegex(svg, r'<rect width="1024" height="1024" rx="\d+" fill="url\(#bg\)"/>')     # 바탕이 끝까지 찬다
         app = (SITE.parent / "assets/icon/ro.svg").read_text(encoding="utf-8")
         self.assertEqual(svg.split("<!-- head")[1], app.split("<!-- head")[1])       # 얼굴은 앱 아이콘과 같다
+        for face in (svg, app):     # 아이콘에도 누런 기가 없다(사용자 결정 2027-01-01)
+            for c in re.findall(r"#([0-9A-F]{6})", face):
+                self.assertGreaterEqual(int(c[4:], 16), int(c[:2], 16), c)
         self.assertEqual([png_size(SITE / f"assets/icon-{n}.png") for n in (192, 180)], [(192, 192), (180, 180)])
         ico = (SITE / "favicon.ico").read_bytes()
         self.assertEqual({ico[6 + 16 * i] for i in range(struct.unpack("<H", ico[4:6])[0])}, {16, 32, 48})
@@ -244,8 +255,6 @@ class SiteAxeRegressionTest(unittest.TestCase):
     """2026-12-09 axe-core 4.10.2 감사에서 나온 위반이 돌아오지 않게 고정한다."""
 
     def test_axe_findings_stay_fixed(self):
-        home_css = (SITE / "assets/home.css").read_text(encoding="utf-8")
-        self.assertNotIn(".row .no { color: var(--faint); }", home_css)          # 검은 바탕 3.9:1
         self.assertIn('(doc.querySelector("main") || doc.body).appendChild(box)',
                       (SITE / "assets/ro-home.js").read_text(encoding="utf-8"))   # 랜드마크 밖 내용 없음
 
@@ -263,7 +272,7 @@ class SiteRoamStaticTest(unittest.TestCase):
         for page in HOME_PAGES:   # 홈·문서에는 ro가 하나씩만 있다(ro-roam의 문답을 싣지 않는다)
             html = (SITE / page).read_text(encoding="utf-8")
             self.assertNotIn("ro-roam", html, page)
-            self.assertIn("assets/ro-home.js" if "docs/" in page else "assets/memo.js", html, page)
+            self.assertIn("assets/ro-home.js" if "docs/" in page else "assets/live.js", html, page)
 
     def test_roam_sends_nothing_and_stores_little(self):
         js = self.JS.read_text(encoding="utf-8")
@@ -333,6 +342,11 @@ class SiteTruthTest(unittest.TestCase):
 def _plain(path):
     text = re.sub(r"<(script|style)[^>]*>.*?</\1>|<!--.*?-->", " ", (SITE / path).read_text(encoding="utf-8"), flags=re.S)
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text)).replace("&amp;", "&").replace("&rsquo;", "\u2019")
+
+
+def _copy(path):
+    """홈 쪽이 live.js에 건네는 말"""
+    return json.loads(re.search(r'<script type="application/json" id="copy">(.*?)</script>', (SITE / path).read_text(encoding="utf-8"), re.S)[1])
 
 
 class SiteMatchesAppTest(unittest.TestCase):
@@ -406,24 +420,37 @@ class SiteMatchesAppTest(unittest.TestCase):
             text = _plain(page)
             for fact in (PRICE, days, "~/.ro/notes.md", "Apple", "macOS 13"):
                 self.assertIn(fact, text, page)
-        self.assertIn("I won’t bother you.", (SITE / "assets/memo.js").read_text(encoding="utf-8"))   # 슬로건은 바꾸지 않는다
-        self.assertIn("귀찮게 안 할게.", (SITE / "assets/memo.js").read_text(encoding="utf-8"))
+        self.assertIn("I won’t bother you.", _plain("index.html"))   # 슬로건은 바꾸지 않는다
+        self.assertIn("귀찮게 안 할게.", _plain("ko/index.html"))
+
+    def test_home_is_the_one_built_in_the_app_repository(self):
+        # 홈은 앱을 만드는 저장소의 site-src/에서 굽는다. 여기서는 옮긴 파일을 손으로 고치지 않았는지만 본다
+        for name, want in (("live.js", "98ec83c39b3ca2059e8fd7ee9df205d254d183050a0633e5bb85696c8f2c6004"),
+                           ("live.css", "1c8756a23751b4847cf26881283a801dc03baa90cff06dcf5e9ec92ff6ecb4ff")):
+            self.assertEqual(hashlib.sha256((SITE / "assets" / name).read_bytes()).hexdigest(), want, name)
+
+    def test_home_stays_light(self):
+        """첫 화면에 필요한 것은 압축해서 30KB 안쪽이다. React도, 안 쓰는 CSS도 내려보내지 않는다."""
+        for page in ("index.html", "ko/index.html"):
+            self.assertLess(sum(len(gzip.compress((SITE / f).read_bytes())) for f in (page, "assets/live.css", "assets/live.js")), 30_000, page)
 
 
 class SiteInteractiveTest(unittest.TestCase):
     """살아 있는 인터랙티브 웹 펫(site/index.html) 검증."""
 
     def test_home_and_docs_scripts_send_nothing(self):
-        for rel in ("assets/memo.js", "assets/ro-home.js"):
+        for rel in ("assets/live.js", "assets/ro-home.js"):
             js = (SITE / rel).read_text(encoding="utf-8").replace('"http://www.w3.org/2000/svg"', "")   # SVG 이름공간은 요청이 아니다
             for call in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "document.cookie", "http://", "https://"):
                 self.assertNotIn(call, js, rel)
+        for store in ("localStorage", "sessionStorage", "indexedDB"):       # 홈에 쓴 글은 그 쪽 안에만 있다
+            self.assertNotIn(store, (SITE / "assets/live.js").read_text(encoding="utf-8"))
         self.assertIn("TYPING_MS = 2500", (SITE / "assets/ro-home.js").read_text(encoding="utf-8"))   # 앱과 같은 기준(IdleTracker.typingBelow = 2.5)
         self.assertIn("typingBelow = 2.5", (SITE.parent / "ro/pet_mac.swift").read_text(encoding="utf-8"))
         self.assertIn("> 75000", (SITE.parent / "ro/pet_ui/pet.js").read_text(encoding="utf-8"))   # 홈·문서의 '75초'
-        # 앱 편집기는 닫힐 때 /api/notes로 보낸다. 홈에서는 그 fetch를 이 브라우저의 저장소로 바꿔 끼운다
+        # 앱 편집기는 닫힐 때 /api/notes로 보낸다. 홈에서는 그 fetch를 쪽 안의 변수로 바꿔 끼운다
         self.assertIn("function makeRoNote(bubble, apiPost, TOKEN, fetch, habit = () => {}) {", (SITE / "assets/note.js").read_text(encoding="utf-8"))
-        css = (SITE / "assets/memo.css").read_text(encoding="utf-8")
+        css = (SITE / "assets/live.css").read_text(encoding="utf-8")
         self.assertIn("prefers-reduced-motion", css)
         for bad in ("F3874E", "text-transform:uppercase", "url("):
             self.assertNotIn(bad, css)
@@ -605,71 +632,226 @@ class SiteBrowserTest(unittest.TestCase):
             self.assertEqual(lines[0], "Thank you.", width)
             self.assertTrue(lines[1].startswith("ro is"), (width, lines))       # 이름과 동사가 갈리지 않는다
 
-    def test_home_note_stays_in_the_browser(self):
-        for path, first in (("", "I won’t bother you."), ("ko/", "귀찮게 안 할게.")):
-            page, reqs = self.open(path, 1280)
-            page.wait_for_function("window.RO && !RO.state().ghost && document.querySelectorAll('.nb').length > 2", timeout=8000)
-            self.assertIn(first, page.inner_text("#noteEditor"))
-            self.assertIsNone(page.evaluate("localStorage.getItem('ro-home-note')"))     # 구경만 하면 남기지 않는다
-            page.keyboard.type("milk")                                                   # 누르지 않고 쳐도 메모에 들어간다
-            self.assertTrue(page.evaluate("RO.state().typing"))
-            self.assertFalse(page.evaluate("RO.state().walking"))                        # 치는 동안 멈춘다
-            page.evaluate("dispatchEvent(new Event('pagehide'))")                        # 앱 편집기는 이때 한 번 더 보낸다
-            page.goto(self.base + "privacy/")
-            page.goto(self.base + path)
-            page.wait_for_function("document.querySelector('#noteEditor').textContent.includes('milk')", timeout=5000)
-            self.assertFalse([u for u in reqs if "api" in u or not u.startswith(self.base)], reqs)
-            page.click("#clear")
-            self.assertIsNone(page.evaluate("localStorage.getItem('ro-home-note')"))
+    def test_note_toolbar_both_languages(self):
+        expected = {
+            "": ("Formatting", [
+                ("h1", "#", "Title", "Title (# + Space)"),
+                ("li", "-", "List", "List (- + Space)"),
+                ("todo", "[]", "To-do", "To-do ([] + Space)"),
+                ("quote", ">", "Quote", "Quote (> + Space)"),
+                ("code", "```", "Code block", "Code block (``` + Space)"),
+                ("bold", "**", "Bold", "Bold (**text** or ⌘B)"),
+            ]),
+            "ko/": ("서식", [
+                ("h1", "#", "제목", "제목 (# + 스페이스)"),
+                ("li", "-", "목록", "목록 (- + 스페이스)"),
+                ("todo", "[]", "할 일", "할 일 ([] + 스페이스)"),
+                ("quote", ">", "인용", "인용 (> + 스페이스)"),
+                ("code", "```", "코드 블록", "코드 블록 (``` + 스페이스)"),
+                ("bold", "**", "굵게", "굵게 (**글자** 또는 ⌘B)"),
+            ]),
+        }
+        for path, (label, spec) in expected.items():
+            page, _ = self.open(path, 1280)
+            self.open_note(page)
+            self.assertEqual(page.get_attribute("#noteHints", "aria-label"), label)
+            got = page.evaluate("""() => [...noteHints.children].map(b => [
+                b.dataset.f, b.textContent, b.getAttribute('aria-label'), b.getAttribute('title')
+            ])""")
+            self.assertEqual([tuple(x) for x in got], spec)
+            page.keyboard.type("abc")
+            page.evaluate("""() => {
+                const t = noteEditor.lastElementChild.lastChild;
+                getSelection().setBaseAndExtent(t,t.length-3,t,t.length)
+            }""")
+            for kind in ("h1", "li", "todo", "quote", "code", "bold"):
+                button = page.locator(f"#noteHints [data-f={kind}]")
+                for on in (True, False):
+                    button.click()
+                    self.assertEqual(page.evaluate("getSelection().toString()"), "abc")
+                    self.assertEqual(page.evaluate("""k => {
+                        const b = noteEditor.lastElementChild;
+                        return k === 'bold' ? !!b.querySelector('b,strong') : b.dataset.t===k
+                    }""", kind), on)
+            mobile, _ = self.open(path, 360)
+            self.open_note(mobile)
+            self.assertTrue(mobile.evaluate("""() => {
+                const boxes = [...noteHints.children].map(b => b.getBoundingClientRect());
+                const pane = paneNotes.getBoundingClientRect();
+                return boxes.length === 6 && boxes.every(b => b.top === boxes[0].top) && boxes.at(-1).right <= pane.right + 1;
+            }"""))
 
-    def test_home_reactions_secret_and_phone(self):
+    def test_equal_toolbar_buttons(self):
+        for width in (320, 360, 1280):
+            page, _ = self.open("", width)
+            self.open_note(page)
+            boxes = page.evaluate("""() => {
+                const pane = paneNotes.getBoundingClientRect();
+                return [...noteHints.children].map(b => {
+                    const r = b.getBoundingClientRect();
+                    return [r.width, r.top, r.left-pane.left, pane.right-r.right, b.scrollWidth-b.clientWidth];
+                });
+            }""")
+            self.assertEqual(len(boxes), 6)
+            self.assertTrue(all(w > 0 and abs(w-boxes[0][0]) < .1 and top == boxes[0][1]
+                                and min(left, right) >= -.1 and overflow <= 0
+                                for w, top, left, right, overflow in boxes), boxes)
+
+    def open_note(self, page, scene="hero"):
+        """무대의 ro를 진짜 마우스로 누른다. 걷고 있을 수 있어 누르기 직전에 자리를 잰다"""
+        ro = f"[data-scene={scene}] .ro"
+        page.wait_for_selector(ro, state="attached")
+        page.evaluate("s => document.querySelector(s).scrollIntoView({block: 'center', behavior: 'instant'})", ro)
+        page.wait_for_timeout(200)
+        box = page.eval_on_selector(ro, "e => { const r = e.getBoundingClientRect(); return [r.x + r.width * .4, r.y + r.height * .6]; }")
+        page.mouse.click(*box)
+        page.wait_for_selector(f"[data-scene={scene}] .note:not(.hidden)")
+        page.wait_for_timeout(500)                                                       # 펼쳐지는 동안은 자리가 움직인다
+
+    def test_home_note_stays_on_the_page(self):
+        for path in ("", "ko/"):
+            page, reqs = self.open(path, 1280)
+            self.open_note(page)
+            self.assertEqual(page.evaluate("document.activeElement.id"), "noteEditor")    # 열면 바로 쓴다
+            page.keyboard.type("# ")
+            page.keyboard.type("milk")
+            self.assertEqual(page.evaluate("noteEditor.lastElementChild.dataset.t"), "h1")   # 앱처럼 #이 제목이 된다
+            self.assertIn("home_memo_typed", page.evaluate("RO_FUNNEL.events().map(e => e.event)"))
+            self.assertNotIn("milk", page.evaluate("JSON.stringify([{...localStorage}, {...sessionStorage}, document.cookie, RO_FUNNEL.events()])"))
+            page.keyboard.press("Escape")
+            page.wait_for_selector(".note", state="hidden")
+            self.assertTrue(page.evaluate("document.activeElement.classList.contains('ro')"))   # 키보드로도 다시 열 수 있다
+            self.open_note(page, "note")                                                 # 아래 칸의 ro를 눌러도 같은 메모다
+            self.assertIn("milk", page.inner_text("#noteEditor"))
+            self.assertEqual(page.evaluate("getComputedStyle(noteHints.children[2]).backgroundColor"), "rgb(244, 245, 248)")   # 검은 판 위에서도 흰 종이 그대로다
+            page.mouse.click(5, 5)                                                       # 딴 데를 누르면 닫힌다
+            page.wait_for_selector(".note", state="hidden")
+            page.reload()
+            self.open_note(page)
+            self.assertNotIn("milk", page.inner_text("#noteEditor"))                     # 새로 열면 없다
+            self.assertFalse([u for u in reqs if "api" in u or not u.startswith(self.base)], reqs)
+
+    def test_home_note_writes_itself_until_you_touch_it(self):
         page, _ = self.open("", 1280)
-        page.evaluate("document.querySelector('#react').scrollIntoView()")
-        for act in ("type", "pet", "app", "music", "sleep", "busy"):
-            page.click(f"[data-a={act}]")
-            self.assertEqual(page.evaluate("RO.state().react"), act)
-        page.click("#secret")
-        page.keyboard.type("my secret")
-        self.assertNotIn("my secret", page.evaluate("JSON.stringify(localStorage)"))
-        page.click(".rack [data-c=hat]")
-        self.assertEqual(page.get_attribute("#cos", "data-k"), "hat")
-        for width in (360, 768, 1920):
+        page.evaluate("document.querySelector('[data-scene=note]').scrollIntoView({block: 'center', behavior: 'instant'})")
+        title = _copy("index.html")["jots"][0]
+        page.wait_for_function("t => window.noteEditor && noteEditor.firstElementChild?.dataset.t === 'h1' && noteEditor.textContent.includes(t)", arg=title, timeout=15000)
+        page.click("#noteEditor")
+        page.keyboard.press("Meta+ArrowDown")
+        page.keyboard.type("mine")
+        text = page.inner_text("#noteEditor")
+        page.wait_for_timeout(2500)
+        self.assertEqual(page.inner_text("#noteEditor"), text)                           # 손대면 시연이 물러난다
+
+    def see(self, page, scene):
+        page.evaluate("s => document.querySelector(`[data-scene=${s}]`).scrollIntoView({block: 'center', behavior: 'instant'})", scene)
+        page.wait_for_timeout(150)
+
+    def test_home_scenes_answer_what_you_do(self):
+        page, _ = self.open("", 1280)
+        left = "s => document.querySelector(`[data-scene=${s}] .ro`).getBoundingClientRect().left"
+        self.see(page, "type")
+        page.click("[data-scene=type] input")
+        self.assertEqual(page.input_value("[data-scene=type] input"), "")                # 시연하던 글은 비켜 준다
+        page.keyboard.type("hello")
+        page.wait_for_timeout(300)
+        x = page.evaluate(left, "type")
+        page.wait_for_timeout(1500)
+        self.assertAlmostEqual(page.evaluate(left, "type"), x, delta=3)                   # 치면 멈춘다
+        page.wait_for_function("x => Math.abs(document.querySelector('[data-scene=type] .ro').getBoundingClientRect().left - x) > 12", arg=x, timeout=9000)   # 2.5초 뒤 다시 걷는다
+        self.see(page, "music")
+        button, words = page.locator(".t-music button:not(.ro)"), []
+        for _ in range(2):                                                               # 시연이 먼저 틀었을 수 있어 두 번 눌러 둘 다 나오는지 본다
+            button.click()
+            words.append(button.inner_text())
+        self.assertCountEqual(words, _copy("index.html")["music"])
+        self.see(page, "bar")
+        page.click(".t-bar .switch")
+        self.assertTrue(page.is_checked(".t-bar input"))
+        self.see(page, "month")
+        month = _copy("index.html")["month"]
+        for day, line, fact in month:
+            page.evaluate("d => { const r = document.querySelector('.month-days input'); r.value = d; r.dispatchEvent(new Event('input', {bubbles: true})); }", day)
+            self.assertEqual(page.text_content(".month-line"), line)
+            self.assertIn(fact, page.text_content(".month-fact"))
+            self.assertEqual(page.get_attribute("[data-scene=month]", "data-theme"), "dark" if day > 20 else "light")   # 잠기는 날부터 검은 판
+        self.assertEqual(page.get_attribute(".month-days input", "aria-valuetext"), "Day 30")
+        page.focus(".month-days input")
+        page.keyboard.press("Home")
+        self.assertEqual(page.text_content(".month-line"), month[0][1])                  # 키보드로도 넘긴다
+        page.click(".ask:nth-of-type(2) summary")
+        self.assertTrue(page.evaluate("document.querySelectorAll('.ask')[1].open"))
+        self.see(page, "slogan")
+        self.assertEqual(page.get_attribute(".slogan", "aria-label").split(), "I won’t bother you.".split())   # 글자로 나눠도 한 문장으로 읽힌다
+
+    def test_home_shows_play_without_a_single_error(self):
+        """모든 무대를 지나가며 시연이 도는 동안 오류가 하나도 없다. 음악을 틀면 ro가 정말 흔들린다."""
+        for path in ("", "ko/"):
+            page, _ = self.open(path, 1280)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.reload()
+            for scene in ("note", "type", "throw", "music", "sleep", "duck", "bar", "wear", "peek", "month", "slogan"):
+                self.see(page, scene)
+                page.wait_for_timeout(450)
+            self.see(page, "music")
+            page.wait_for_function("t => document.querySelector('.t-music button:not(.ro)').innerText === t", arg=_copy(path + "index.html")["music"][1], timeout=6000)
+            head = "() => document.querySelector('[data-scene=music] .ro .p:nth-of-type(2), [data-scene=music] .ro g.p').getAttribute('transform')"
+            self.assertGreater(len({page.evaluate(head) for _ in range(4) if page.wait_for_timeout(120) is None}), 2)
+            self.assertEqual(errors, [], path)
+
+    def test_home_fits_every_width(self):
+        for width in (320, 360, 768, 820, 1920):
             for path in ("", "ko/"):
                 p, _ = self.open(path, width)
                 self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, (path, width))
                 p.add_style_tag(content="* { letter-spacing: .02em !important }")          # 글자 폭이 넓은 글꼴(Noto 등)을 흉내 낸다
                 self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, (path, width, "넓은 글꼴"))
+
+    def test_home_holds_still_when_asked(self):
         calm = self.browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
         self.addCleanup(calm.close)
         still = calm.new_page()
         still.goto(self.base)
-        still.wait_for_function("window.RO")
+        still.wait_for_selector("[data-scene=slogan] .ro", state="attached")
+        self.see(still, "note")
+        still.wait_for_function("t => window.noteEditor && noteEditor.textContent.includes(t)", arg=_copy("index.html")["jots"][-1])   # 다 쓴 메모를 바로 보여 준다
         still.wait_for_timeout(300)
-        x = still.evaluate("RO.state().x")
-        still.wait_for_timeout(2500)
-        self.assertAlmostEqual(still.evaluate("RO.state().x"), x, delta=1)               # 동작 줄이기: 제자리
+        look = """() => [...document.querySelectorAll('.ro')].map(e => e.style.transform.match(/translate\\([^)]*\\)/)[0])"""
+        before = still.evaluate(look)
+        for scene in ("hero", "type", "throw", "music", "bar", "wear", "slogan"):
+            self.see(still, scene)
+            still.wait_for_timeout(700)
+        self.assertEqual(still.evaluate(look), before)                                   # 동작 줄이기: 모두 제자리
+
+    def test_home_on_a_phone_copies_the_link_for_the_mac(self):
         phone = self.browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, permissions=["clipboard-read", "clipboard-write"])
         self.addCleanup(phone.close)
         tap = phone.new_page()
         tap.goto(self.base + "ko/")
-        tap.wait_for_function("window.RO")
+        tap.wait_for_selector("[data-scene=hero] .ro", state="attached")
         self.assertEqual(tap.inner_text("#dl"), "Mac에서 받을 링크 복사")                    # 폰: 받기 대신 Mac에서 열 주소 복사
+        self.assertEqual(tap.locator(f"a[href='{DMG}']").count(), 0)
         tap.tap("#dl")
         tap.wait_for_function("RO_FUNNEL.events().some((e) => e.event === 'link_copy')")
         self.assertEqual(tap.evaluate("navigator.clipboard.readText()"), self.base + "ko/?from=phone")
         self.assertFalse([e for e in tap.evaluate("RO_FUNNEL.events().map((e) => e.event)") if e.startswith("dmg_click")])   # 복사는 받기로 세지 않는다
+
+    def test_docs_ro_lives_on_the_docs(self):
         for path in ("docs/", "ko/docs/"):
             doc_page, doc_reqs = self.open(path, 1280)
             doc_page.wait_for_function("window.RO_HOME && RO_HOME.state().perch", timeout=5000)
             self.assertTrue(all(u.startswith(self.base) for u in doc_reqs), doc_reqs)
 
-    def test_home_without_scripts_still_offers_the_download(self):
-        ctx = self.browser.new_context(java_script_enabled=False)
+    def test_home_without_scripts_still_says_everything(self):
+        ctx = self.browser.new_context(java_script_enabled=False, viewport={"width": 1280, "height": 900})
         self.addCleanup(ctx.close)
         page = ctx.new_page()
-        for path in ("", "ko/"):
+        for path, slogan in (("", "I won’t bother you."), ("ko/", "귀찮게 안 할게.")):
             page.goto(self.base + path)
-            self.assertTrue(page.is_visible("noscript a.pill"))
+            self.assertTrue(page.is_visible("#dl"))
+            self.assertEqual(page.get_attribute("#dl", "href"), DMG)
+            self.assertEqual(page.text_content(".slogan").split(), slogan.split())
 
 
 class _QuietHandler(http.server.SimpleHTTPRequestHandler):
